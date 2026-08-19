@@ -122,7 +122,7 @@ export default function App() {
             Docs
           </button>
           <span>&bull;</span>
-          <span>Geometric Balance Architecture</span>
+          <span> Developed by Tristar Software</span>
         </div>
       </footer>
 
