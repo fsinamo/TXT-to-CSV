@@ -14,6 +14,15 @@ export interface AppSettings {
   defaultOutputName: string;
 }
 
+export interface DateFilterSelection {
+  enabled: boolean;
+  selectedDateKeys: string[]; // List of specific 'YYYY-MM-DD' dates selected
+  selectedYears?: string[];
+  selectedMonths?: string[];
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string;   // YYYY-MM-DD
+}
+
 export interface RawAttendanceRow {
   lineNumber: number;
   no?: string;
@@ -28,6 +37,10 @@ export interface RawAttendanceRow {
   csvLine: string;
   isValid: boolean;
   errorMessage?: string;
+  dateKey?: string; // e.g. "2025-05-12" for date filtering
+  year?: string;    // "2025"
+  month?: string;   // "05"
+  day?: string;     // "12"
 }
 
 export interface ConversionResult {
@@ -35,6 +48,8 @@ export interface ConversionResult {
   totalLines: number;
   validCount: number;
   errorCount: number;
+  totalUnfilteredValidCount: number;
+  isFilteredByDate: boolean;
   rows: RawAttendanceRow[];
   csvContent: string;
   convertedAt: string;
@@ -42,6 +57,14 @@ export interface ConversionResult {
   outputFileName: string;
   delimiter: ',' | ';';
   prefixUsed: string;
+  availableDates: {
+    dateKey: string;
+    displayDate: string;
+    year: string;
+    month: string;
+    day: string;
+    count: number;
+  }[];
 }
 
 export interface ConversionHistoryItem {
@@ -55,4 +78,5 @@ export interface ConversionHistoryItem {
   csvContent: string;
   syncedToSheets: boolean;
   syncedAt?: string;
+  filterApplied?: string;
 }

@@ -198,6 +198,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ settings }) => {
                     <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded uppercase">
                       Delim: {item.delimiter === ',' ? 'Comma' : 'Semicolon'}
                     </span>
+                    {item.filterApplied && (
+                      <span className="text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
+                        Filter: {item.filterApplied}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-400 font-mono mt-1">
                     Origin: <span className="text-slate-700 font-medium">{item.originalFileName}</span> &bull;{' '}

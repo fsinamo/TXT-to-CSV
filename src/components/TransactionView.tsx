@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { AppSettings, ConversionResult, RawAttendanceRow } from '../types';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { AppSettings, ConversionResult, RawAttendanceRow, DateFilterSelection } from '../types';
 import { parseAttendanceText, SAMPLE_TXT_DATA } from '../utils/parser';
 import { syncToGoogleAppsScript, SyncResult } from '../utils/googleSheets';
 import { saveHistoryItem } from '../utils/storage';
+import { DateTimeFilterCard } from './DateTimeFilterCard';
 import {
   Upload,
   FileText,
@@ -23,7 +24,9 @@ import {
   Terminal,
   FolderOpen,
   CheckSquare,
-  FileCheck
+  FileCheck,
+  Filter,
+  Calendar
 } from 'lucide-react';
 
 interface TransactionViewProps {
@@ -44,22 +47,28 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   // 2. Input Box untuk File .txt / Raw Text
   const [rawInputText, setRawInputText] = useState<string>(SAMPLE_TXT_DATA);
   const [originalFileName, setOriginalFileName] = useState<string>('attendance_log_sample.txt');
-  const [fileSizeStr, setFileSizeStr] = useState<string>('Sample Data (12 baris)');
+  const [fileSizeStr, setFileSizeStr] = useState<string>('Sample Data (20 baris)');
   const [inputMode, setInputMode] = useState<'upload' | 'text'>('upload');
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // 3. Pilihan Pemisah (Delimiter: ',' atau ';')
+  // 3. Filter Kolom DateTime (Excel-Style)
+  const [dateFilter, setDateFilter] = useState<DateFilterSelection>({
+    enabled: false,
+    selectedDateKeys: [],
+  });
+
+  // 4. Pilihan Pemisah (Delimiter: ',' atau ';')
   const [delimiter, setDelimiter] = useState<',' | ';'>(settings.defaultDelimiter || ',');
 
-  // 4. Input Box Penamaan File .csv
+  // 5. Input Box Penamaan File .csv
   const generateDefaultFileName = (prefix: string) => {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     return `hasil_absensi_${prefix}_${today}.csv`;
   };
   const [outputFileName, setOutputFileName] = useState<string>(generateDefaultFileName(defaultPrefix));
 
-  // 5. Hasil Konversi & Tab Preview
+  // 6. Hasil Konversi & Tab Preview
   const [conversionResult, setConversionResult] = useState<ConversionResult | null>(null);
   const [activeResultTab, setActiveResultTab] = useState<'terminal' | 'table'>('terminal');
   const [searchFilter, setSearchFilter] = useState('');
@@ -84,7 +93,8 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     textToParse: string = rawInputText,
     prefixToUse: string = selectedPrefix,
     delimToUse: ',' | ';' = delimiter,
-    fileNameToUse: string = outputFileName
+    fileNameToUse: string = outputFileName,
+    activeFilter: DateFilterSelection = dateFilter
   ) => {
     if (!textToParse.trim()) {
       setConversionResult(null);
@@ -98,11 +108,20 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
       headerTag: tag,
       originalFileName,
       outputFileName: fileNameToUse,
+      dateFilter: activeFilter,
     });
 
     setConversionResult(result);
     setSyncStatus(null);
     setCurrentPage(1);
+
+    // If dateFilter selectedDateKeys is empty but dates are available, populate all
+    if (activeFilter.selectedDateKeys.length === 0 && result.availableDates.length > 0) {
+      setDateFilter(prev => ({
+        ...prev,
+        selectedDateKeys: result.availableDates.map(d => d.dateKey),
+      }));
+    }
 
     // Save to history if rows present
     if (result.validCount > 0) {
@@ -116,14 +135,15 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         rowCount: result.validCount,
         csvContent: result.csvContent,
         syncedToSheets: false,
+        filterApplied: activeFilter.enabled ? `${result.validCount} dari ${result.totalUnfilteredValidCount} baris` : undefined,
       });
     }
   };
 
   // Run conversion whenever inputs change
   useEffect(() => {
-    handleConvert(rawInputText, selectedPrefix, delimiter, outputFileName);
-  }, [rawInputText, selectedPrefix, delimiter, outputFileName, settings.customHeaderPrefix]);
+    handleConvert(rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter);
+  }, [rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter, settings.customHeaderPrefix]);
 
   const handleFileUpload = (file: File) => {
     if (!file) return;
@@ -138,6 +158,11 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     reader.onload = (e) => {
       const content = (e.target?.result as string) || '';
       setRawInputText(content);
+      // Reset date filter on new file upload to include all dates
+      setDateFilter({
+        enabled: false,
+        selectedDateKeys: [],
+      });
     };
     reader.readAsText(file);
   };
@@ -229,8 +254,12 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   const handleLoadSample = () => {
     setRawInputText(SAMPLE_TXT_DATA);
     setOriginalFileName('attendance_log_sample.txt');
-    setFileSizeStr('Sample Data (12 baris)');
+    setFileSizeStr('Sample Data (20 baris)');
     setOutputFileName(generateDefaultFileName(selectedPrefix));
+    setDateFilter({
+      enabled: false,
+      selectedDateKeys: [],
+    });
   };
 
   const handleClear = () => {
@@ -239,6 +268,10 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     setFileSizeStr('0 KB');
     setConversionResult(null);
     setSyncStatus(null);
+    setDateFilter({
+      enabled: false,
+      selectedDateKeys: [],
+    });
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -269,16 +302,22 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
             TX
           </div>
           <div>
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-2 flex-wrap">
               <h2 className="text-xs font-black uppercase tracking-[0.2em] text-slate-800">
                 Menu Transaksi Konversi Mesin Absensi
               </h2>
               <span className="text-[10px] font-mono font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded border border-blue-200">
                 RULE 1-5 AKTIF
               </span>
+              {dateFilter.enabled && (
+                <span className="text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded border border-emerald-300 flex items-center space-x-1">
+                  <Filter className="w-3 h-3" />
+                  <span>FILTER TANGGAL AKTIF</span>
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-              Ekstraksi EnNo &amp; DateTime &bull; Penggantian Digit Pertama &bull; Export CSV &bull; Sinkronisasi Google Sheets
+              Ekstraksi EnNo &amp; DateTime &bull; Penggantian Digit Pertama &bull; Filter DateTime &bull; Export CSV &bull; Google Sheets
             </p>
           </div>
         </div>
@@ -491,6 +530,19 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
             )}
           </div>
 
+          {/* EXCEL-STYLE DATETIME FILTER CARD COMPONENT */}
+          {conversionResult && conversionResult.availableDates.length > 0 && (
+            <div className="pt-2 border-t border-slate-100">
+              <DateTimeFilterCard
+                availableDates={conversionResult.availableDates}
+                dateFilter={dateFilter}
+                onChangeFilter={(newFilter) => setDateFilter(newFilter)}
+                totalRowsCount={conversionResult.totalUnfilteredValidCount}
+                filteredRowsCount={conversionResult.validCount}
+              />
+            </div>
+          )}
+
           <div className="mt-auto p-3 bg-blue-50 border border-blue-100 rounded text-[11px] text-blue-800 font-medium">
             <p className="leading-relaxed">
               <strong>Aturan Ekstraksi:</strong> Hanya kolom <span className="font-mono font-bold">EnNo</span> dan <span className="font-mono font-bold">DateTime</span> yang diekstrak. Digit pertama EnNo diganti dengan kode awal terpilih.
@@ -579,17 +631,28 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
             {/* Metrics summary banner */}
             <div className="grid grid-cols-3 gap-2 text-center p-2.5 bg-slate-50 border border-slate-200 rounded">
               <div>
-                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Baris Valid</div>
-                <div className="text-base font-mono font-bold text-blue-600">{conversionResult?.validCount ?? 0}</div>
+                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Baris Dikonversi</div>
+                <div className="text-base font-mono font-bold text-blue-600">
+                  {conversionResult?.validCount ?? 0}
+                  {dateFilter.enabled && conversionResult && (
+                    <span className="text-[10px] text-slate-500 font-normal ml-1">
+                      /{conversionResult.totalUnfilteredValidCount}
+                    </span>
+                  )}
+                </div>
               </div>
               <div>
                 <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Total Teks</div>
                 <div className="text-base font-mono font-bold text-slate-700">{conversionResult?.totalLines ?? 0}</div>
               </div>
               <div>
-                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Dilewati</div>
-                <div className={`text-base font-mono font-bold ${conversionResult?.errorCount ? 'text-rose-600' : 'text-slate-400'}`}>
-                  {conversionResult?.errorCount ?? 0}
+                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Dilewati/Filter</div>
+                <div className={`text-base font-mono font-bold ${
+                  (conversionResult?.errorCount || 0) + ((conversionResult?.totalUnfilteredValidCount || 0) - (conversionResult?.validCount || 0)) > 0
+                    ? 'text-amber-600'
+                    : 'text-slate-400'
+                }`}>
+                  {(conversionResult?.errorCount || 0) + ((conversionResult?.totalUnfilteredValidCount || 0) - (conversionResult?.validCount || 0))}
                 </div>
               </div>
             </div>
@@ -604,7 +667,10 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-black py-3.5 rounded shadow-xl shadow-blue-500/20 tracking-[0.1em] text-xs sm:text-sm uppercase flex items-center justify-center space-x-2 transition-all cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Simpan / Unduh File .CSV</span>
+                <span>
+                  Simpan / Unduh File .CSV
+                  {dateFilter.enabled && conversionResult && ` (${conversionResult.validCount} Baris)`}
+                </span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
@@ -681,13 +747,15 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
           
           {/* Terminal Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4 mb-4">
-            <div className="flex items-center space-x-3">
+            <div className="flex items-center space-x-3 flex-wrap">
               <h2 className="text-[10px] font-black text-blue-400 uppercase tracking-[0.2em]">
                 Live Preview Hasil Konversi (.CSV)
               </h2>
               <div className="flex items-center space-x-1.5 font-mono text-[10px] bg-slate-800 px-2.5 py-0.5 rounded text-slate-300">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>STATUS: OK ({conversionResult.validCount} BARIS VALID)</span>
+                <span>
+                  STATUS: OK ({conversionResult.validCount} BARIS {dateFilter.enabled ? 'TERFILTER' : 'VALID'})
+                </span>
               </div>
             </div>
 
@@ -741,9 +809,16 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
           {/* TAB 1: GEOMETRIC TERMINAL VIEW */}
           {activeResultTab === 'terminal' && (
             <div className="font-mono text-xs sm:text-sm leading-relaxed overflow-x-auto">
-              <div className="text-slate-500 text-xs mb-3 border-b border-slate-800/80 pb-2 flex justify-between">
+              <div className="text-slate-500 text-xs mb-3 border-b border-slate-800/80 pb-2 flex flex-wrap justify-between gap-2">
                 <span>Nama File Target: {outputFileName}</span>
-                <span>Prefix: [{selectedPrefix}] &bull; Delimiter: [{delimiter}]</span>
+                <span>
+                  Prefix: [{selectedPrefix}] &bull; Delimiter: [{delimiter}] &bull;{' '}
+                  {dateFilter.enabled ? (
+                    <span className="text-emerald-400 font-bold">Filter Tanggal Aktif ({conversionResult.validCount} Baris)</span>
+                  ) : (
+                    <span>Semua Tanggal ({conversionResult.validCount} Baris)</span>
+                  )}
+                </span>
               </div>
 
               <div className="space-y-1 text-slate-300">
@@ -778,6 +853,12 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   <p className="text-slate-600 italic mt-3 pt-2 border-t border-slate-800 text-xs">
                     [... {conversionResult.rows.filter(r => r.isValid).length - 20} baris lainnya dipotong untuk pratinjau. Unduh file .CSV untuk data lengkap.]
                   </p>
+                )}
+
+                {conversionResult.rows.filter(r => r.isValid).length === 0 && (
+                  <div className="p-4 text-center text-amber-400 bg-amber-950/30 border border-amber-900/50 rounded">
+                    Tidak ada data absensi yang sesuai dengan filter DateTime yang dipilih.
+                  </div>
                 )}
               </div>
             </div>
