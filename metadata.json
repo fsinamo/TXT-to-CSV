@@ -1,0 +1,6 @@
+{
+  "name": "TXT to CSV Converter",
+  "description": "Aplikasi konversi data absensi dari file TXT mesin absensi ke format CSV dengan integrasi Google Sheets dan dukungan PWA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
