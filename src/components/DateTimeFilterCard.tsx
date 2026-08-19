@@ -14,7 +14,8 @@ import {
   Check,
   X,
   SlidersHorizontal,
-  CalendarRange
+  CalendarRange,
+  Power
 } from 'lucide-react';
 
 interface AvailableDateItem {
@@ -41,7 +42,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
   totalRowsCount,
   filteredRowsCount,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(dateFilter.enabled);
+  const [isExpanded, setIsExpanded] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedYears, setExpandedYears] = useState<Record<string, boolean>>({ '2025': true, '2026': true });
   const [expandedMonths, setExpandedMonths] = useState<Record<string, boolean>>({});
@@ -64,16 +65,31 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
   }, [availableDates]);
 
   const allDateKeys = useMemo(() => availableDates.map(d => d.dateKey), [availableDates]);
-  const selectedSet = useMemo(() => new Set(dateFilter.selectedDateKeys), [dateFilter.selectedDateKeys]);
+  const selectedSet = useMemo(() => new Set(dateFilter.selectedDateKeys || []), [dateFilter.selectedDateKeys]);
 
   const isAllSelected = allDateKeys.length > 0 && allDateKeys.every(k => selectedSet.has(k));
   const isPartiallySelected = allDateKeys.some(k => selectedSet.has(k)) && !isAllSelected;
 
-  const toggleAll = (select: boolean) => {
+  const toggleFilterActive = (enable: boolean) => {
     onChangeFilter({
-      ...dateFilter,
-      enabled: select ? true : false,
-      selectedDateKeys: select ? [...allDateKeys] : [],
+      enabled: enable,
+      selectedDateKeys: enable
+        ? (dateFilter.selectedDateKeys.length > 0 ? dateFilter.selectedDateKeys : [...allDateKeys])
+        : [...allDateKeys],
+    });
+  };
+
+  const selectAllDates = () => {
+    onChangeFilter({
+      enabled: true,
+      selectedDateKeys: [...allDateKeys],
+    });
+  };
+
+  const clearAllDates = () => {
+    onChangeFilter({
+      enabled: true,
+      selectedDateKeys: [],
     });
   };
 
@@ -85,11 +101,9 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
       next.add(dateKey);
     }
 
-    const nextArr = Array.from(next);
     onChangeFilter({
-      ...dateFilter,
-      enabled: nextArr.length < allDateKeys.length, // if not all are selected, filter is active
-      selectedDateKeys: nextArr,
+      enabled: true,
+      selectedDateKeys: Array.from(next),
     });
   };
 
@@ -104,11 +118,9 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
       monthKeys.forEach(k => next.add(k));
     }
 
-    const nextArr = Array.from(next);
     onChangeFilter({
-      ...dateFilter,
-      enabled: nextArr.length < allDateKeys.length,
-      selectedDateKeys: nextArr,
+      enabled: true,
+      selectedDateKeys: Array.from(next),
     });
   };
 
@@ -125,11 +137,9 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
       yearKeys.forEach(k => next.add(k));
     }
 
-    const nextArr = Array.from(next);
     onChangeFilter({
-      ...dateFilter,
-      enabled: nextArr.length < allDateKeys.length,
-      selectedDateKeys: nextArr,
+      enabled: true,
+      selectedDateKeys: Array.from(next),
     });
   };
 
@@ -139,13 +149,6 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
 
   const toggleMonthExpand = (monthKey: string) => {
     setExpandedMonths(prev => ({ ...prev, [monthKey]: !prev[monthKey] }));
-  };
-
-  const handleResetFilter = () => {
-    onChangeFilter({
-      enabled: false,
-      selectedDateKeys: [...allDateKeys],
-    });
   };
 
   const getMonthName = (monthStr: string) => {
@@ -158,12 +161,10 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
   }
 
   return (
-    <div className="bg-slate-50 border-2 border-slate-200 rounded-lg overflow-hidden transition-all shadow-xs">
-      {/* Header Bar with Toggle */}
-      <div
-        className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between cursor-pointer select-none hover:bg-slate-50/80 transition-colors"
-        onClick={() => setIsExpanded(!isExpanded)}
-      >
+    <div className="bg-slate-50 border-2 border-slate-300 rounded-lg overflow-hidden transition-all shadow-xs">
+      
+      {/* Header Bar with Filter Toggle */}
+      <div className="px-4 py-3 bg-white border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center space-x-2.5">
           <div className={`w-7 h-7 rounded flex items-center justify-center font-bold transition-colors ${
             dateFilter.enabled ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-200 text-slate-700'
@@ -175,37 +176,40 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
               <span className="text-xs font-black uppercase tracking-wider text-slate-800">
                 Filter Field DateTime (Excel-Style)
               </span>
-              {dateFilter.enabled && (
-                <span className="px-2 py-0.2 bg-blue-600 text-white text-[9px] font-mono font-bold rounded uppercase">
-                  Filter Aktif
-                </span>
-              )}
+              <span className={`px-2 py-0.2 text-[9px] font-mono font-bold rounded uppercase ${
+                dateFilter.enabled ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {dateFilter.enabled ? 'Filter Aktif' : 'Semua Data'}
+              </span>
             </div>
             <p className="text-[10px] font-mono text-slate-500">
-              Pilih tahun, bulan, atau tanggal tertentu untuk diekspor ke CSV &bull;{' '}
-              <strong className="text-blue-700">{filteredRowsCount} dari {totalRowsCount} baris</strong>
+              Pilih tahun, bulan, atau tanggal tertentu yang akan dikonversi ke CSV &bull;{' '}
+              <strong className="text-blue-700">{filteredRowsCount} dari {totalRowsCount} baris terpilih</strong>
             </p>
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
-          {dateFilter.enabled && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleResetFilter();
-              }}
-              className="text-[10px] font-bold text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-2 py-1 rounded transition-colors uppercase flex items-center space-x-1"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset Filter</span>
-            </button>
-          )}
+        {/* Master ON/OFF Switch & Expand Trigger */}
+        <div className="flex items-center space-x-2 self-end sm:self-center">
+          <button
+            type="button"
+            onClick={() => toggleFilterActive(!dateFilter.enabled)}
+            className={`px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider flex items-center space-x-1.5 transition-all cursor-pointer ${
+              dateFilter.enabled
+                ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'
+                : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+            }`}
+            title="Aktifkan atau matikan filter tanggal"
+          >
+            <Power className="w-3.5 h-3.5" />
+            <span>{dateFilter.enabled ? 'Filter ON' : 'Filter OFF'}</span>
+          </button>
 
           <button
             type="button"
-            className="p-1 text-slate-400 hover:text-slate-700 rounded transition-colors"
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="p-1.5 text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded transition-colors"
+            title={isExpanded ? 'Sembunyikan filter' : 'Tampilkan filter'}
           >
             {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
           </button>
@@ -232,15 +236,15 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
             <div className="flex items-center gap-1.5 w-full sm:w-auto justify-end">
               <button
                 type="button"
-                onClick={() => toggleAll(true)}
-                className="px-2.5 py-1 text-[11px] font-bold bg-white border border-slate-300 hover:bg-blue-50 hover:text-blue-700 rounded text-slate-700 transition-colors uppercase tracking-wider"
+                onClick={selectAllDates}
+                className="px-2.5 py-1 text-[11px] font-bold bg-white border border-slate-300 hover:bg-blue-50 hover:text-blue-700 rounded text-slate-700 transition-colors uppercase tracking-wider cursor-pointer"
               >
                 Pilih Semua
               </button>
               <button
                 type="button"
-                onClick={() => toggleAll(false)}
-                className="px-2.5 py-1 text-[11px] font-bold bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-700 rounded text-slate-700 transition-colors uppercase tracking-wider"
+                onClick={clearAllDates}
+                className="px-2.5 py-1 text-[11px] font-bold bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-700 rounded text-slate-700 transition-colors uppercase tracking-wider cursor-pointer"
               >
                 Hapus Semua
               </button>
@@ -254,8 +258,8 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
             <div className="flex items-center space-x-2 p-1.5 hover:bg-slate-100 rounded cursor-pointer border-b border-slate-100 font-bold text-slate-900 select-none">
               <button
                 type="button"
-                onClick={() => toggleAll(!isAllSelected)}
-                className="text-blue-600 focus:outline-none"
+                onClick={() => (isAllSelected ? clearAllDates() : selectAllDates())}
+                className="text-blue-600 focus:outline-none cursor-pointer"
               >
                 {isAllSelected ? (
                   <CheckSquare className="w-4 h-4 text-blue-600" />
@@ -265,11 +269,14 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                   <Square className="w-4 h-4 text-slate-400" />
                 )}
               </button>
-              <span onClick={() => toggleAll(!isAllSelected)} className="flex-1">
-                (Pilih Semua Data Absensi)
+              <span
+                onClick={() => (isAllSelected ? clearAllDates() : selectAllDates())}
+                className="flex-1 cursor-pointer"
+              >
+                (Pilih Semua Tanggal Absensi)
               </span>
               <span className="text-[10px] text-slate-400 font-normal">
-                {allDateKeys.length} Tanggal ({totalRowsCount} Baris)
+                {selectedSet.size} dari {allDateKeys.length} Tanggal ({filteredRowsCount} Baris)
               </span>
             </div>
 
@@ -279,7 +286,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                 const yearMonths = hierarchy[year] || {};
                 const yearDates: AvailableDateItem[] = (Object.values(yearMonths) as AvailableDateItem[][]).flat();
                 const yearKeys = yearDates.map(d => d.dateKey);
-                const isYearAllSelected = yearKeys.every(k => selectedSet.has(k));
+                const isYearAllSelected = yearKeys.length > 0 && yearKeys.every(k => selectedSet.has(k));
                 const isYearPartiallySelected = yearKeys.some(k => selectedSet.has(k)) && !isYearAllSelected;
                 const isYearOpen = expandedYears[year] ?? true;
 
@@ -290,7 +297,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                       <button
                         type="button"
                         onClick={() => toggleYearExpand(year)}
-                        className="text-slate-400 hover:text-slate-700 focus:outline-none p-0.5"
+                        className="text-slate-400 hover:text-slate-700 focus:outline-none p-0.5 cursor-pointer"
                       >
                         {isYearOpen ? (
                           <ChevronDown className="w-3.5 h-3.5" />
@@ -302,7 +309,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                       <button
                         type="button"
                         onClick={() => toggleYear(year)}
-                        className="text-blue-600 focus:outline-none"
+                        className="text-blue-600 focus:outline-none cursor-pointer"
                       >
                         {isYearAllSelected ? (
                           <CheckSquare className="w-4 h-4 text-blue-600" />
@@ -330,7 +337,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                         {Object.keys(yearMonths).map((monthKey) => {
                           const dates = yearMonths[monthKey];
                           const monthKeys = dates.map(d => d.dateKey);
-                          const isMonthAllSelected = monthKeys.every(k => selectedSet.has(k));
+                          const isMonthAllSelected = monthKeys.length > 0 && monthKeys.every(k => selectedSet.has(k));
                           const isMonthPartiallySelected = monthKeys.some(k => selectedSet.has(k)) && !isMonthAllSelected;
                           const monthNumber = dates[0]?.month || '01';
                           const monthLabel = `${getMonthName(monthNumber)} ${year}`;
@@ -352,7 +359,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => toggleMonthExpand(monthKey)}
-                                  className="text-slate-400 hover:text-slate-700 focus:outline-none p-0.5"
+                                  className="text-slate-400 hover:text-slate-700 focus:outline-none p-0.5 cursor-pointer"
                                 >
                                   {isMonthOpen ? (
                                     <ChevronDown className="w-3 h-3" />
@@ -364,7 +371,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => toggleMonth(monthKey, dates)}
-                                  className="text-blue-600 focus:outline-none"
+                                  className="text-blue-600 focus:outline-none cursor-pointer"
                                 >
                                   {isMonthAllSelected ? (
                                     <CheckSquare className="w-3.5 h-3.5 text-blue-600" />
@@ -397,7 +404,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                                         key={item.dateKey}
                                         onClick={() => toggleSingleDate(item.dateKey)}
                                         className={`flex items-center space-x-2 py-0.5 px-2 rounded cursor-pointer select-none transition-colors ${
-                                          isDateSelected ? 'bg-blue-50/70 text-blue-950 font-medium' : 'text-slate-600 hover:bg-slate-100'
+                                          isDateSelected ? 'bg-blue-50/80 text-blue-950 font-medium' : 'text-slate-600 hover:bg-slate-100'
                                         }`}
                                       >
                                         <button
@@ -406,7 +413,7 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
                                             e.stopPropagation();
                                             toggleSingleDate(item.dateKey);
                                           }}
-                                          className="text-blue-600 focus:outline-none"
+                                          className="text-blue-600 focus:outline-none cursor-pointer"
                                         >
                                           {isDateSelected ? (
                                             <CheckSquare className="w-3.5 h-3.5 text-blue-600" />
@@ -437,20 +444,15 @@ export const DateTimeFilterCard: React.FC<DateTimeFilterCardProps> = ({
             </div>
           </div>
 
-          {/* Quick preset buttons */}
+          {/* Quick preset buttons & summary */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
             <span>
-              Status Filter: <strong className="text-slate-800">{selectedSet.size} dari {allDateKeys.length} tanggal</strong> diikutsertakan
+              Status Filter:{' '}
+              <strong className="text-slate-800">
+                {dateFilter.enabled ? `${selectedSet.size} dari ${allDateKeys.length} tanggal` : 'Semua Tanggal Aktif'}
+              </strong>{' '}
+              ({filteredRowsCount} baris siap dikonversi ke CSV)
             </span>
-            <div className="flex items-center space-x-1.5">
-              <button
-                type="button"
-                onClick={() => setIsExpanded(false)}
-                className="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
-              >
-                Terapkan &amp; Tutup
-              </button>
-            </div>
           </div>
 
         </div>

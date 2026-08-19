@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AppSettings, PrefixCode } from '../types';
+import { AppSettings, PrefixCode, LocalDatabaseEntry } from '../types';
 import { testAppsScriptConnection } from '../utils/googleSheets';
 import {
   Save,
@@ -14,9 +14,18 @@ import {
   Database,
   Sliders,
   Cloud,
-  Tag
+  Tag,
+  HardDrive,
+  CheckCircle,
+  Info
 } from 'lucide-react';
-import { DEFAULT_PREFIX_CODES, DEFAULT_SETTINGS, saveSettings } from '../utils/storage';
+import {
+  DEFAULT_PREFIX_CODES,
+  DEFAULT_SETTINGS,
+  saveSettings,
+  loadLocalDatabase,
+  clearLocalDatabase
+} from '../utils/storage';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -30,10 +39,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   openGuideModal,
 }) => {
   const [formState, setFormState] = useState<AppSettings>({ ...settings });
+  const [localDbEntries, setLocalDbEntries] = useState<LocalDatabaseEntry[]>(loadLocalDatabase());
 
   // Sync internal state when parent settings prop updates
   useEffect(() => {
     setFormState({ ...settings });
+    setLocalDbEntries(loadLocalDatabase());
   }, [settings]);
   
   // Local state for adding a new prefix
@@ -95,7 +106,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setNewCode('');
     setNewLabel('');
     setNewIsDefault(false);
-    setAddFeedback(`Kode [${trimmedCode}] - "${trimmedLabel}" berhasil ditambahkan!`);
+    setAddFeedback(`Kode [${trimmedCode}] - "${trimmedLabel}" berhasil ditambahkan ke Database Lokal!`);
     setTimeout(() => setAddFeedback(null), 3500);
   };
 
@@ -129,7 +140,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (!formState.appsScriptUrl) {
       setTestResult({
         success: false,
-        message: 'Silakan isi URL Google Apps Script terlebih dahulu.',
+        message: 'Silakan isi URL Google Apps Script terlebih dahulu atau gunakan penyimpanan Database Lokal.',
       });
       return;
     }
@@ -165,6 +176,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const handleClearLocalDb = () => {
+    if (confirm('Hapus seluruh riwayat data absensi yang tersimpan di Database Lokal?')) {
+      clearLocalDatabase();
+      setLocalDbEntries([]);
+    }
+  };
+
+  const totalStoredRows = localDbEntries.reduce((acc, e) => acc + e.rowCount, 0);
+
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-10">
       
@@ -172,23 +192,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="bg-white border border-slate-200 p-4 rounded flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
         <div>
           <h2 className="text-xs font-black uppercase tracking-[0.2em] text-slate-800">
-            Pengaturan Aplikasi (Setting)
+            Pengaturan Aplikasi &amp; Database
           </h2>
           <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-            Konfigurasi Google Apps Script (Google Sheets) &bull; Database Kode Awal Absensi (Inisial)
+            Penyimpanan Database Lokal &bull; Integrasi Google Apps Script &bull; Inisial Kode Absensi
           </p>
         </div>
         <div className="flex items-center space-x-2">
           <button
             onClick={handleResetDefaults}
-            className="flex items-center space-x-1 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-slate-600 bg-slate-100 hover:bg-slate-200 rounded transition-colors"
+            className="flex items-center space-x-1 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-slate-600 bg-slate-100 hover:bg-slate-200 rounded transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Awal</span>
           </button>
           <button
             onClick={handleSaveAll}
-            className={`flex items-center space-x-1.5 px-4 py-1.5 text-xs font-black uppercase tracking-wider rounded transition-all shadow-md ${
+            className={`flex items-center space-x-1.5 px-4 py-1.5 text-xs font-black uppercase tracking-wider rounded transition-all shadow-md cursor-pointer ${
               savedSuccess
                 ? 'bg-emerald-600 text-white'
                 : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-500/20'
@@ -197,7 +217,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {savedSuccess ? (
               <>
                 <Check className="w-3.5 h-3.5" />
-                <span>Tersimpan</span>
+                <span>Tersimpan di Database Lokal</span>
               </>
             ) : (
               <>
@@ -207,6 +227,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </button>
         </div>
+      </div>
+
+      {/* DATABASE LOKAL STATUS BANNER */}
+      <div className="bg-white border-2 border-slate-200 p-4 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-start space-x-3">
+          <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+            <HardDrive className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center space-x-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Penyimpanan Database Lokal (Offline-First)
+              </h3>
+              <span className="text-[9px] font-mono font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded uppercase">
+                Aktif &amp; Siap
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Semua pengaturan kode inisial, konfigurasi delimiter, dan data konversi <strong>selalu tersimpan aman secara otomatis di Database Lokal</strong> perangkat Anda.
+            </p>
+            <p className="text-[11px] text-slate-400 font-mono mt-1">
+              Data tersimpan saat ini: <strong className="text-slate-700">{localDbEntries.length} berkas batch</strong> ({totalStoredRows} baris absensi) &bull; Kode inisial: <strong className="text-slate-700">{formState.prefixCodes.length} kode</strong>
+            </p>
+          </div>
+        </div>
+
+        {localDbEntries.length > 0 && (
+          <button
+            type="button"
+            onClick={handleClearLocalDb}
+            className="px-3 py-1.5 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded transition-colors uppercase tracking-wider shrink-0 cursor-pointer"
+          >
+            Bersihkan Database Lokal
+          </button>
+        )}
       </div>
 
       {/* TWO-COLUMN GEOMETRIC SETTINGS LAYOUT */}
@@ -220,16 +275,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </h3>
             <button
               onClick={openGuideModal}
-              className="text-[10px] font-bold text-blue-600 hover:text-blue-800 uppercase tracking-wider flex items-center space-x-1"
+              className="text-[10px] font-bold text-blue-600 hover:text-blue-800 uppercase tracking-wider flex items-center space-x-1 cursor-pointer"
             >
               <FileCode className="w-3.5 h-3.5" />
               <span>Panduan Script</span>
             </button>
           </div>
 
+          {!formState.appsScriptUrl && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-start space-x-2">
+              <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong className="font-bold">Mode Database Lokal:</strong> Jika URL Apps Script belum diisi, aplikasi akan menggunakan Database Lokal perangkat untuk menyimpan data absensi Anda secara aman.
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1 uppercase tracking-wider">
-              URL Web App Google Apps Script
+              URL Web App Google Apps Script (Opsional)
             </label>
             <input
               type="url"
@@ -347,7 +411,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSetDefaultPrefix(item.id)}
-                          className="text-[10px] font-bold text-slate-600 hover:text-blue-700 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-blue-50 transition-colors uppercase"
+                          className="text-[10px] font-bold text-slate-600 hover:text-blue-700 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-blue-50 transition-colors uppercase cursor-pointer"
                           title="Jadikan pilihan utama saat buka transaksi"
                         >
                           Pilih Default
@@ -356,7 +420,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDeletePrefix(item.id)}
-                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded hover:bg-rose-50 transition-colors"
+                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded hover:bg-rose-50 transition-colors cursor-pointer"
                         title="Hapus kode"
                       >
                         <Trash2 className="w-4 h-4" />

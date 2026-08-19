@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AppSettings, ConversionResult, RawAttendanceRow, DateFilterSelection } from '../types';
 import { parseAttendanceText, SAMPLE_TXT_DATA } from '../utils/parser';
 import { syncToGoogleAppsScript, SyncResult } from '../utils/googleSheets';
-import { saveHistoryItem } from '../utils/storage';
+import { saveHistoryItem, saveToLocalDatabase } from '../utils/storage';
 import { DateTimeFilterCard } from './DateTimeFilterCard';
 import {
   Upload,
@@ -26,7 +26,9 @@ import {
   CheckSquare,
   FileCheck,
   Filter,
-  Calendar
+  Calendar,
+  Database,
+  Save
 } from 'lucide-react';
 
 interface TransactionViewProps {
@@ -79,6 +81,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   const [isCopied, setIsCopied] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncResult | null>(null);
+  const [localDbFeedback, setLocalDbFeedback] = useState<{ success: boolean; message: string } | null>(null);
 
   // Sync with settings changes
   useEffect(() => {
@@ -115,14 +118,6 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     setSyncStatus(null);
     setCurrentPage(1);
 
-    // If dateFilter selectedDateKeys is empty but dates are available, populate all
-    if (activeFilter.selectedDateKeys.length === 0 && result.availableDates.length > 0) {
-      setDateFilter(prev => ({
-        ...prev,
-        selectedDateKeys: result.availableDates.map(d => d.dateKey),
-      }));
-    }
-
     // Save to history if rows present
     if (result.validCount > 0) {
       saveHistoryItem({
@@ -158,7 +153,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     reader.onload = (e) => {
       const content = (e.target?.result as string) || '';
       setRawInputText(content);
-      // Reset date filter on new file upload to include all dates
+      // Reset filter on new file
       setDateFilter({
         enabled: false,
         selectedDateKeys: [],
@@ -218,12 +213,36 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleSaveToLocalDb = () => {
+    if (!conversionResult || conversionResult.validCount === 0) return;
+
+    const res = saveToLocalDatabase(conversionResult.rows, {
+      sourceFile: originalFileName,
+      prefixUsed: selectedPrefix,
+      delimiter,
+      filterApplied: dateFilter.enabled ? `${conversionResult.validCount} dari ${conversionResult.totalUnfilteredValidCount} baris` : undefined,
+    });
+
+    setLocalDbFeedback(res);
+    setTimeout(() => setLocalDbFeedback(null), 5000);
+  };
+
   const handleSyncToSheets = async () => {
     if (!conversionResult || conversionResult.validCount === 0) return;
 
+    // If Apps Script URL is empty, automatically save to Local Database as fallback!
     if (!settings.appsScriptUrl) {
-      alert('URL Google Apps Script belum diisi di menu Setting. Silakan isi URL terlebih dahulu.');
-      onNavigateToSettings();
+      const localRes = saveToLocalDatabase(conversionResult.rows, {
+        sourceFile: originalFileName,
+        prefixUsed: selectedPrefix,
+        delimiter,
+        filterApplied: dateFilter.enabled ? `${conversionResult.validCount} dari ${conversionResult.totalUnfilteredValidCount} baris` : undefined,
+      });
+
+      setSyncStatus({
+        success: true,
+        message: `URL Google Apps Script belum diisi di Setting. Data sebanyak ${conversionResult.validCount} baris telah otomatis diamankan dan disimpan ke Database Lokal perangkat. Anda dapat mengisi Apps Script di menu Setting kapan saja.`,
+      });
       return;
     }
 
@@ -244,7 +263,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     } catch (e: unknown) {
       setSyncStatus({
         success: false,
-        message: `Terjadi kesalahan: ${e instanceof Error ? e.message : String(e)}`,
+        message: `Terjadi kesalahan sinkronisasi Google Sheets: ${e instanceof Error ? e.message : String(e)}`,
       });
     } finally {
       setIsSyncing(false);
@@ -277,7 +296,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     }
   };
 
-  // Filtered rows for table
+  // Filtered rows for data table
   const filteredRows = (conversionResult?.rows || []).filter((r) => {
     if (!searchFilter) return true;
     const q = searchFilter.toLowerCase();
@@ -295,7 +314,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-10">
 
-      {/* TOP GEOMETRIC STATUS & CONTROL BAR */}
+      {/* TOP STATUS & CONTROL BAR */}
       <div className="bg-white border border-slate-200 p-4 rounded flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center space-x-3">
           <div className="w-9 h-9 rounded bg-[#0F172A] text-white flex items-center justify-center font-mono font-bold text-xs shrink-0">
@@ -317,7 +336,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               )}
             </div>
             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-              Ekstraksi EnNo &amp; DateTime &bull; Penggantian Digit Pertama &bull; Filter DateTime &bull; Export CSV &bull; Google Sheets
+              Ekstraksi EnNo &amp; DateTime &bull; Ganti Digit Pertama &bull; Filter DateTime &bull; Export CSV &bull; Penyimpanan Database Lokal &amp; Sheets
             </p>
           </div>
         </div>
@@ -325,7 +344,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         <div className="flex items-center space-x-2 shrink-0">
           <button
             onClick={handleLoadSample}
-            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider rounded transition-colors"
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
             title="Muat data contoh mesin absensi"
           >
             <Sparkles className="w-3.5 h-3.5 text-blue-600" />
@@ -333,7 +352,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
           </button>
           <button
             onClick={handleClear}
-            className="flex items-center space-x-1 px-3 py-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 text-xs font-bold uppercase tracking-wider rounded transition-colors"
+            className="flex items-center space-x-1 px-3 py-1.5 bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
             title="Bersihkan input"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -358,7 +377,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               <button
                 type="button"
                 onClick={onNavigateToSettings}
-                className="text-[10px] font-bold text-blue-600 hover:text-blue-800 uppercase tracking-wider flex items-center space-x-0.5"
+                className="text-[10px] font-bold text-blue-600 hover:text-blue-800 uppercase tracking-wider flex items-center space-x-0.5 cursor-pointer"
               >
                 <span>+ Tambah / Edit Kode</span>
                 <ArrowRight className="w-3 h-3" />
@@ -392,7 +411,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                     setSelectedPrefix(item.code);
                     setOutputFileName(generateDefaultFileName(item.code));
                   }}
-                  className={`px-2.5 py-1 rounded text-xs font-mono font-bold transition-all ${
+                  className={`px-2.5 py-1 rounded text-xs font-mono font-bold transition-all cursor-pointer ${
                     selectedPrefix === item.code
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -425,7 +444,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInputMode('upload')}
-                  className={`px-2 py-0.5 rounded transition-all uppercase ${
+                  className={`px-2 py-0.5 rounded transition-all uppercase cursor-pointer ${
                     inputMode === 'upload' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
@@ -434,7 +453,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInputMode('text')}
-                  className={`px-2 py-0.5 rounded transition-all uppercase ${
+                  className={`px-2 py-0.5 rounded transition-all uppercase cursor-pointer ${
                     inputMode === 'text' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
@@ -577,7 +596,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 className="w-full text-xs sm:text-sm font-mono p-3 bg-slate-50 border-2 border-slate-300 rounded outline-none focus:bg-white focus:border-blue-600 font-bold text-slate-800"
               />
               <p className="text-[10px] text-slate-400 mt-1 font-mono">
-                Lokasi folder penyimpanan dapat dipilih saat mengklik tombol konversi &amp; download.
+                Lokasi folder penyimpanan dapat ditentukan saat mengunduh file .CSV.
               </p>
             </div>
 
@@ -624,14 +643,14 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
             <div className="flex items-center justify-between">
               <h2 className="text-[11px] font-black text-slate-700 uppercase tracking-[0.15em] flex items-center space-x-1.5">
                 <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center font-bold">4</span>
-                <span>Proses Konversi &amp; Ekspor</span>
+                <span>Proses Konversi, Simpan &amp; Ekspor</span>
               </h2>
             </div>
 
             {/* Metrics summary banner */}
             <div className="grid grid-cols-3 gap-2 text-center p-2.5 bg-slate-50 border border-slate-200 rounded">
               <div>
-                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Baris Dikonversi</div>
+                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Baris Siap CSV</div>
                 <div className="text-base font-mono font-bold text-blue-600">
                   {conversionResult?.validCount ?? 0}
                   {dateFilter.enabled && conversionResult && (
@@ -642,11 +661,11 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Total Teks</div>
+                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Total Teks Asli</div>
                 <div className="text-base font-mono font-bold text-slate-700">{conversionResult?.totalLines ?? 0}</div>
               </div>
               <div>
-                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Dilewati/Filter</div>
+                <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Dilewati / Filter</div>
                 <div className={`text-base font-mono font-bold ${
                   (conversionResult?.errorCount || 0) + ((conversionResult?.totalUnfilteredValidCount || 0) - (conversionResult?.validCount || 0)) > 0
                     ? 'text-amber-600'
@@ -669,11 +688,11 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 <Download className="w-4 h-4" />
                 <span>
                   Simpan / Unduh File .CSV
-                  {dateFilter.enabled && conversionResult && ` (${conversionResult.validCount} Baris)`}
+                  {dateFilter.enabled && conversionResult ? ` (${conversionResult.validCount} Baris)` : ''}
                 </span>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   id="btn-copy-csv"
@@ -689,9 +708,21 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Salin Teks CSV</span>
+                      <span>Salin CSV</span>
                     </>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  id="btn-save-local-db"
+                  onClick={handleSaveToLocalDb}
+                  disabled={!conversionResult || conversionResult.validCount === 0}
+                  className="py-2.5 px-3 bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-700 border border-slate-300 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                  title="Simpan data ke Database Lokal Perangkat"
+                >
+                  <Database className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Simpan Lokal</span>
                 </button>
 
                 <button
@@ -700,6 +731,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   onClick={handleSyncToSheets}
                   disabled={isSyncing || !conversionResult || conversionResult.validCount === 0}
                   className="py-2.5 px-3 bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-700 border border-slate-300 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+                  title="Sinkronisasi ke Google Sheets atau amankan ke Database Lokal"
                 >
                   {isSyncing ? (
                     <>
@@ -709,12 +741,33 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   ) : (
                     <>
                       <Cloud className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Sync ke Sheets</span>
+                      <span>Sync Sheets</span>
                     </>
                   )}
                 </button>
               </div>
             </div>
+
+            {/* Local Database Saved Notification */}
+            {localDbFeedback && (
+              <div
+                className={`p-3 rounded border text-xs flex items-start space-x-2.5 transition-all ${
+                  localDbFeedback.success
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                {localDbFeedback.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                )}
+                <div className="flex-1">
+                  <p className="font-bold">{localDbFeedback.success ? 'Tersimpan di Database Lokal' : 'Gagal Menyimpan'}</p>
+                  <p className="text-[11px] mt-0.5">{localDbFeedback.message}</p>
+                </div>
+              </div>
+            )}
 
             {/* Sync Status Feedback */}
             {syncStatus && (
@@ -731,7 +784,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 )}
                 <div className="flex-1">
-                  <p className="font-bold">{syncStatus.success ? 'Berhasil Dikirim ke Google Sheets' : 'Gagal Sinkronisasi'}</p>
+                  <p className="font-bold">{syncStatus.success ? 'Berhasil Diproses' : 'Pemberitahuan'}</p>
                   <p className="text-[11px] mt-0.5">{syncStatus.message}</p>
                 </div>
               </div>
@@ -781,7 +834,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveResultTab('terminal')}
-                  className={`flex items-center space-x-1 px-3 py-1 rounded transition-all uppercase ${
+                  className={`flex items-center space-x-1 px-3 py-1 rounded transition-all uppercase cursor-pointer ${
                     activeResultTab === 'terminal'
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-400 hover:text-white'
@@ -793,7 +846,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveResultTab('table')}
-                  className={`flex items-center space-x-1 px-3 py-1 rounded transition-all uppercase ${
+                  className={`flex items-center space-x-1 px-3 py-1 rounded transition-all uppercase cursor-pointer ${
                     activeResultTab === 'table'
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-400 hover:text-white'
@@ -938,14 +991,14 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                     <button
                       onClick={() => setCurrentPage(p => Math.max(p - 1, 1))}
                       disabled={currentPage === 1}
-                      className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 disabled:opacity-30 hover:bg-slate-700"
+                      className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 disabled:opacity-30 hover:bg-slate-700 cursor-pointer"
                     >
                       PREV
                     </button>
                     <button
                       onClick={() => setCurrentPage(p => Math.min(p + 1, totalPages))}
                       disabled={currentPage === totalPages}
-                      className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 disabled:opacity-30 hover:bg-slate-700"
+                      className="px-2.5 py-1 rounded bg-slate-800 text-slate-300 disabled:opacity-30 hover:bg-slate-700 cursor-pointer"
                     >
                       NEXT
                     </button>

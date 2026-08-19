@@ -12,6 +12,7 @@ export interface AppSettings {
   defaultDelimiter: ',' | ';';
   customHeaderPrefix: string; // e.g. "x" to produce ",,x" or ";;x"
   defaultOutputName: string;
+  lastUpdated?: string;
 }
 
 export interface DateFilterSelection {
@@ -67,6 +68,17 @@ export interface ConversionResult {
   }[];
 }
 
+export interface LocalDatabaseEntry {
+  id: string;
+  savedAt: string;
+  sourceFile: string;
+  prefixUsed: string;
+  delimiter: ',' | ';';
+  rowCount: number;
+  filterApplied?: string;
+  records: RawAttendanceRow[];
+}
+
 export interface ConversionHistoryItem {
   id: string;
   timestamp: string;
@@ -79,4 +91,5 @@ export interface ConversionHistoryItem {
   syncedToSheets: boolean;
   syncedAt?: string;
   filterApplied?: string;
+  savedToLocalDb?: boolean;
 }

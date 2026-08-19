@@ -26,7 +26,7 @@ export const MONTH_NAMES_ID = [
 
 /**
  * Extracts normalized YYYY-MM-DD components from varied date strings
- * (e.g. "2025/05/12 15:47:14", "2025-05-12", "12/05/2025")
+ * (e.g. "2025/05/12 15:47:14", "2025-5-12", "12/05/2025")
  */
 export function extractDateInfo(dtStr: string): ParsedDateInfo | null {
   if (!dtStr) return null;
@@ -272,8 +272,8 @@ export function parseAttendanceText(
   const availableDates = Array.from(dateFrequencyMap.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
   const totalUnfilteredValidCount = parsedRows.filter(r => r.isValid).length;
 
-  // Apply DateTime filter if enabled
-  let filteredRows = parsedRows;
+  // Apply DateTime filter strictly if enabled
+  let filteredRows: RawAttendanceRow[] = [];
   let isFilteredByDate = false;
 
   if (dateFilter && dateFilter.enabled) {
@@ -282,16 +282,18 @@ export function parseAttendanceText(
 
     filteredRows = parsedRows.filter((r) => {
       if (!r.isValid) return false;
-      if (!r.dateKey) return true; // Keep if date could not be determined or check
+      if (!r.dateKey) return false; // Exclude if dateKey is missing when filter is active
       return selectedKeysSet.has(r.dateKey);
     });
+  } else {
+    filteredRows = parsedRows.filter(r => r.isValid);
   }
 
-  const validCount = filteredRows.filter(r => r.isValid).length;
-  const errorCount = filteredRows.filter(r => !r.isValid).length;
+  const validCount = filteredRows.length;
+  const errorCount = parsedRows.filter(r => !r.isValid).length;
 
-  // Assemble full CSV content with header line
-  const validCsvLines = filteredRows.filter(r => r.isValid).map(r => r.csvLine);
+  // Assemble full CSV content strictly matching filteredRows
+  const validCsvLines = filteredRows.map(r => r.csvLine);
   const csvContent = [headerLine, ...validCsvLines].join('\n');
 
   return {
