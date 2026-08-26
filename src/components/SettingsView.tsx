@@ -401,7 +401,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           )}
                         </div>
                         <span className="text-[10px] font-mono text-slate-500">
-                          Contoh: 000000045 &rarr; <span className="text-blue-600 font-bold">{item.code}00000045</span>
+                          Contoh: 45 / 000000045 &rarr; <span className="text-blue-600 font-bold">{item.code}00000045</span> (9 digit)
                         </span>
                       </div>
                     </div>

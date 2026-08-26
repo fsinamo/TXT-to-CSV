@@ -24,6 +24,24 @@ export interface DateFilterSelection {
   endDate?: string;   // YYYY-MM-DD
 }
 
+export interface DetectedColumn {
+  id: string; // unique id e.g. "enNo", "dateTime", "name", "col_0", "col_1"
+  index: number; // 0-based position in source line
+  label: string; // display name e.g. "EnNo / PIN", "DateTime", "Name", "Kolom 1"
+  originalHeader: string; // header text found in raw file
+  sampleValue: string; // sample data value
+  role: 'enNo' | 'dateTime' | 'name' | 'no' | 'mchn' | 'mode' | 'ioMd' | 'other';
+  selected: boolean; // included in output CSV
+}
+
+export interface ColumnFilterConfig {
+  inputDelimiter: 'auto' | 'tab' | 'multispace' | 'comma' | 'semicolon' | 'pipe';
+  hasHeaderRow: boolean;
+  enNoColumnId: string;
+  dateTimeColumnId: string;
+  selectedColumnIds: string[]; // IDs of columns included in the CSV output in order
+}
+
 export interface RawAttendanceRow {
   lineNumber: number;
   no?: string;
@@ -42,6 +60,8 @@ export interface RawAttendanceRow {
   year?: string;    // "2025"
   month?: string;   // "05"
   day?: string;     // "12"
+  rawColumns?: string[]; // All detected column values from raw line
+  extractedValues?: Record<string, string>; // Map of colId -> formatted value
 }
 
 export interface ConversionResult {
@@ -58,6 +78,8 @@ export interface ConversionResult {
   outputFileName: string;
   delimiter: ',' | ';';
   prefixUsed: string;
+  detectedColumns: DetectedColumn[];
+  selectedColumnIds: string[];
   availableDates: {
     dateKey: string;
     displayDate: string;

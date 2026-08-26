@@ -1,4 +1,10 @@
-import { ConversionResult, RawAttendanceRow, DateFilterSelection } from '../types';
+import {
+  ConversionResult,
+  RawAttendanceRow,
+  DateFilterSelection,
+  ColumnFilterConfig,
+  DetectedColumn
+} from '../types';
 
 export interface ParseOptions {
   prefixCode: string;
@@ -8,6 +14,7 @@ export interface ParseOptions {
   originalFileName?: string;
   outputFileName?: string;
   dateFilter?: DateFilterSelection;
+  columnFilter?: ColumnFilterConfig;
 }
 
 export interface ParsedDateInfo {
@@ -24,9 +31,22 @@ export const MONTH_NAMES_ID = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
 ];
 
+// Common attendance field name patterns for auto-detection
+const HEADER_PATTERNS: Record<string, RegExp> = {
+  enNo: /^(enno|pin|userid|user_id|id_absen|badgenumber|cardno|nik|no_induk|id)$/i,
+  dateTime: /^(datetime|date_time|waktu|timestamp|logtime|checktime)$/i,
+  date: /^(date|tanggal|tgl)$/i,
+  time: /^(time|jam|pukul)$/i,
+  name: /^(name|nama|employee_name|nama_karyawan)$/i,
+  no: /^(no|nomor|seq|urutan)$/i,
+  mchn: /^(mchn|machine|mesin|device|terminal|machineno)$/i,
+  mode: /^(mode|verifymode|verify|tipe)$/i,
+  ioMd: /^(iomd|iomode|in_out|status|inout|inoutmode)$/i,
+};
+
 /**
  * Extracts normalized YYYY-MM-DD components from varied date strings
- * (e.g. "2025/05/12 15:47:14", "2025-5-12", "12/05/2025")
+ * (e.g. "2025/05/12 15:47:14", "2025-5-12", "12/05/2025", "12-05-2025 08:00:00")
  */
 export function extractDateInfo(dtStr: string): ParsedDateInfo | null {
   if (!dtStr) return null;
@@ -77,42 +97,242 @@ export function normalizeDateTime(dtStr: string): string {
 }
 
 /**
- * Replaces the first character of EnNo with the chosen prefix code
- * e.g. EnNo "000000045" with prefix "2" -> "200000045"
+ * Replaces the first character of EnNo with the chosen prefix code,
+ * and ensures that the total length is always exactly targetDigits (default: 9),
+ * even if the source EnNo in the .txt file has fewer than 9 digits.
+ *
+ * Examples with prefix "2" and targetDigits 9:
+ * - "000000045" (9 digits) -> "200000045"
+ * - "45"        (2 digits) -> "200000045"
+ * - "0045"      (4 digits) -> "200000045"
+ * - "12345"     (5 digits) -> "200012345"
+ * - "1"         (1 digit)  -> "200000001"
  */
-export function convertEnNo(enNo: string, prefixCode: string): string {
-  const cleanEnNo = enNo.trim();
-  if (!cleanEnNo) return prefixCode;
-  if (!prefixCode) return cleanEnNo;
-  
-  // Replace the first character with prefixCode
-  return prefixCode + cleanEnNo.substring(1);
+export function convertEnNo(enNo: string, prefixCode: string, targetDigits: number = 9): string {
+  const cleanEnNo = (enNo || '').trim();
+  const prefix = prefixCode !== undefined ? String(prefixCode).trim() : '';
+
+  if (!cleanEnNo) {
+    if (!prefix) return '0'.repeat(targetDigits);
+    return prefix + '0'.repeat(Math.max(0, targetDigits - prefix.length));
+  }
+
+  // If the raw enNo is shorter than targetDigits, pad with leading zeros first
+  let paddedEnNo = cleanEnNo;
+  if (paddedEnNo.length < targetDigits) {
+    paddedEnNo = paddedEnNo.padStart(targetDigits, '0');
+  }
+
+  if (!prefix) {
+    return paddedEnNo;
+  }
+
+  // Replace the first character(s) with the prefixCode while keeping total length at targetDigits
+  // E.g. for prefix="2" (length 1) and targetDigits=9:
+  // paddedEnNo="000000045" -> substring(prefix.length) is "00000045" (length 8)
+  // Result: "2" + "00000045" = "200000045" (length 9)
+  const remainingPart = paddedEnNo.substring(prefix.length);
+  return prefix + remainingPart;
 }
 
 /**
- * Identifies column positions from the header row if present
+ * Splits a text line into column values based on chosen input delimiter strategy
  */
-function analyzeHeader(line: string): { enNoIndex: number; dateTimeIndex: number; nameIndex: number; isHeader: boolean } {
-  const lower = line.toLowerCase();
-  const isHeader = lower.includes('enno') || lower.includes('date') || lower.includes('mchn') || lower.includes('iomd') || lower.includes('pin');
-  
-  if (!isHeader) {
-    return { enNoIndex: -1, dateTimeIndex: -1, nameIndex: -1, isHeader: false };
+export function splitLineTokens(
+  line: string,
+  inputDelimiter: 'auto' | 'tab' | 'multispace' | 'comma' | 'semicolon' | 'pipe' = 'auto'
+): string[] {
+  const trimmed = line.trim();
+  if (!trimmed) return [];
+
+  if (inputDelimiter === 'tab' || (inputDelimiter === 'auto' && line.includes('\t'))) {
+    return line.split('\t').map(s => s.trim());
   }
 
-  // Split by tabs or 2+ spaces
-  const parts = line.split(/\t+|\s{2,}/).map(p => p.trim()).filter(Boolean);
-  
-  const enNoIndex = parts.findIndex(p => p.toLowerCase().includes('enno') || p.toLowerCase() === 'pin' || p.toLowerCase().includes('id'));
-  const dateTimeIndex = parts.findIndex(p => p.toLowerCase().includes('datetime') || p.toLowerCase().includes('date') || p.toLowerCase().includes('waktu'));
-  const nameIndex = parts.findIndex(p => p.toLowerCase().includes('name') || p.toLowerCase().includes('nama'));
+  if (inputDelimiter === 'comma' || (inputDelimiter === 'auto' && line.includes(',') && !line.includes('\t'))) {
+    return line.split(',').map(s => s.trim());
+  }
 
-  return { enNoIndex, dateTimeIndex, nameIndex, isHeader: true };
+  if (inputDelimiter === 'semicolon' || (inputDelimiter === 'auto' && line.includes(';') && !line.includes('\t'))) {
+    return line.split(';').map(s => s.trim());
+  }
+
+  if (inputDelimiter === 'pipe' || (inputDelimiter === 'auto' && line.includes('|'))) {
+    return line.split('|').map(s => s.trim());
+  }
+
+  // Multi-space splitting (2 or more spaces)
+  if (inputDelimiter === 'multispace' || /\s{2,}/.test(trimmed)) {
+    return trimmed.split(/\s{2,}/).map(s => s.trim()).filter(Boolean);
+  }
+
+  // Single space fallback
+  return trimmed.split(/\s+/).map(s => s.trim()).filter(Boolean);
+}
+
+/**
+ * Checks if line is likely a header row
+ */
+export function checkIsHeaderRow(tokens: string[]): boolean {
+  if (tokens.length === 0) return false;
+  const joined = tokens.join(' ').toLowerCase();
+  return (
+    joined.includes('enno') ||
+    joined.includes('pin') ||
+    joined.includes('datetime') ||
+    joined.includes('date') ||
+    joined.includes('name') ||
+    joined.includes('nama') ||
+    joined.includes('mchn') ||
+    joined.includes('iomd') ||
+    joined.includes('userid')
+  );
+}
+
+/**
+ * Automatically inspects the raw text and discovers column layout
+ */
+export function detectFileStructure(
+  rawText: string,
+  preferredDelimiter: 'auto' | 'tab' | 'multispace' | 'comma' | 'semicolon' | 'pipe' = 'auto'
+): {
+  detectedColumns: DetectedColumn[];
+  hasHeader: boolean;
+  defaultEnNoId: string;
+  defaultDateTimeId: string;
+  defaultSelectedIds: string[];
+} {
+  const lines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (lines.length === 0) {
+    return {
+      detectedColumns: [],
+      hasHeader: false,
+      defaultEnNoId: 'enNo',
+      defaultDateTimeId: 'dateTime',
+      defaultSelectedIds: ['enNo', 'dateTime'],
+    };
+  }
+
+  // Sample the first few lines
+  const firstLineTokens = splitLineTokens(lines[0], preferredDelimiter);
+  const isHeader = checkIsHeaderRow(firstLineTokens);
+
+  const sampleDataTokens = isHeader && lines.length > 1
+    ? splitLineTokens(lines[1], preferredDelimiter)
+    : firstLineTokens;
+
+  const columnCount = Math.max(firstLineTokens.length, sampleDataTokens.length);
+  const detectedColumns: DetectedColumn[] = [];
+
+  let foundEnNoId = '';
+  let foundDateTimeId = '';
+
+  const dateTimeRegex = /(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\s+(\d{1,2}:\d{2}(?::\d{2})?)/;
+  const dateOnlyRegex = /^(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})$/;
+  const timeOnlyRegex = /^(\d{1,2}:\d{2}(?::\d{2})?)$/;
+
+  for (let i = 0; i < columnCount; i++) {
+    const rawHeader = isHeader ? (firstLineTokens[i] || '').trim() : '';
+    const sampleVal = (sampleDataTokens[i] || '').trim();
+    const cleanHeader = rawHeader.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    let role: DetectedColumn['role'] = 'other';
+    let label = `Kolom ${i + 1}`;
+
+    if (rawHeader) {
+      label = rawHeader;
+    }
+
+    // Role detection based on header name
+    if (HEADER_PATTERNS.enNo.test(cleanHeader)) {
+      role = 'enNo';
+      label = rawHeader || 'EnNo (PIN / ID Absensi)';
+      if (!foundEnNoId) foundEnNoId = `col_${i}_enNo`;
+    } else if (HEADER_PATTERNS.dateTime.test(cleanHeader)) {
+      role = 'dateTime';
+      label = rawHeader || 'DateTime (Waktu Absensi)';
+      if (!foundDateTimeId) foundDateTimeId = `col_${i}_dateTime`;
+    } else if (HEADER_PATTERNS.name.test(cleanHeader)) {
+      role = 'name';
+      label = rawHeader || 'Name (Nama)';
+    } else if (HEADER_PATTERNS.no.test(cleanHeader)) {
+      role = 'no';
+      label = rawHeader || 'No (Urutan)';
+    } else if (HEADER_PATTERNS.mchn.test(cleanHeader)) {
+      role = 'mchn';
+      label = rawHeader || 'Mchn (Mesin)';
+    } else if (HEADER_PATTERNS.mode.test(cleanHeader)) {
+      role = 'mode';
+      label = rawHeader || 'Mode';
+    } else if (HEADER_PATTERNS.ioMd.test(cleanHeader)) {
+      role = 'ioMd';
+      label = rawHeader || 'IOMd (Status)';
+    } else {
+      // Heuristic based on sample value content if header didn't match
+      if (dateTimeRegex.test(sampleVal)) {
+        role = 'dateTime';
+        label = rawHeader ? `${rawHeader} (DateTime)` : 'DateTime (Waktu Absensi)';
+        if (!foundDateTimeId) foundDateTimeId = `col_${i}_dateTime`;
+      } else if (/^\d{1,12}$/.test(sampleVal) && !foundEnNoId) {
+        role = 'enNo';
+        label = rawHeader ? `${rawHeader} (EnNo)` : 'EnNo (PIN / No. Absen)';
+        foundEnNoId = `col_${i}_enNo`;
+      } else if (/[a-zA-Z]{3,}/.test(sampleVal) && !sampleVal.includes('/') && !sampleVal.includes('-')) {
+        role = 'name';
+        label = rawHeader ? `${rawHeader} (Nama)` : `Nama / Teks (Kolom ${i + 1})`;
+      }
+    }
+
+    const colId = `col_${i}_${role !== 'other' ? role : i}`;
+
+    detectedColumns.push({
+      id: colId,
+      index: i,
+      label,
+      originalHeader: rawHeader || `Kolom ${i + 1}`,
+      sampleValue: sampleVal || '-',
+      role,
+      selected: role === 'enNo' || role === 'dateTime',
+    });
+  }
+
+  // Ensure defaultEnNoId and defaultDateTimeId are assigned
+  if (!foundEnNoId) {
+    const enNoCol = detectedColumns.find(c => c.role === 'enNo') || detectedColumns.find(c => /^\d+$/.test(c.sampleValue)) || detectedColumns[0];
+    if (enNoCol) foundEnNoId = enNoCol.id;
+  }
+
+  if (!foundDateTimeId) {
+    const dtCol = detectedColumns.find(c => c.role === 'dateTime') || detectedColumns.find(c => dateTimeRegex.test(c.sampleValue)) || detectedColumns[detectedColumns.length - 1];
+    if (dtCol) foundDateTimeId = dtCol.id;
+  }
+
+  // Default selected column IDs are [enNo, dateTime] in order (Rule 1 & Rule 4)
+  const defaultSelectedIds: string[] = [];
+  if (foundEnNoId) defaultSelectedIds.push(foundEnNoId);
+  if (foundDateTimeId && foundDateTimeId !== foundEnNoId) defaultSelectedIds.push(foundDateTimeId);
+
+  // If none detected, select first 2 columns
+  if (defaultSelectedIds.length === 0) {
+    detectedColumns.slice(0, 2).forEach(c => defaultSelectedIds.push(c.id));
+  }
+
+  return {
+    detectedColumns,
+    hasHeader: isHeader,
+    defaultEnNoId: foundEnNoId || detectedColumns[0]?.id || 'col_0_enNo',
+    defaultDateTimeId: foundDateTimeId || detectedColumns[1]?.id || 'col_1_dateTime',
+    defaultSelectedIds,
+  };
 }
 
 /**
  * Parses attendance raw text and outputs structured rows and CSV formatted string
- * Supports Excel-style DateTime filtering by year, month, or specific date
+ * Supports:
+ * - Dynamic Column Filter & Reordering
+ * - Excel-style DateTime filtering by year, month, or specific date
+ * - First-digit replacement of EnNo with selected prefix code
+ * - Flexible Delimiter formatting with trailing delimiter on every row (Rule 3 & 4)
  */
 export function parseAttendanceText(
   rawText: string,
@@ -120,18 +340,35 @@ export function parseAttendanceText(
 ): ConversionResult {
   const delimiter = options.delimiter || ',';
   const prefixCode = options.prefixCode !== undefined ? options.prefixCode : '2';
-  const headerLine = options.customHeaderFull || `${delimiter}${delimiter}${options.headerTag || 'x'}`;
   const dateFilter = options.dateFilter;
-  
+  const colFilter = options.columnFilter;
+
   const lines = rawText.split(/\r?\n/);
   const parsedRows: RawAttendanceRow[] = [];
-  
+
   // Date frequency tracker
   const dateFrequencyMap = new Map<string, { dateKey: string; displayDate: string; year: string; month: string; day: string; count: number }>();
 
-  // Regex patterns for fallback line detection:
+  // Regex patterns for fallback line detection
   const dateTimeRegex = /(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\s+(\d{1,2}:\d{2}(?::\d{2})?)/;
-  const enNoRegex = /\b\d{4,15}\b/;
+  const enNoRegex = /\b\d{1,15}\b/;
+
+  // First pass: Detect columns structure
+  const structure = detectFileStructure(rawText, colFilter?.inputDelimiter || 'auto');
+  const detectedColumns = structure.detectedColumns;
+
+  const hasHeaderRow = colFilter !== undefined ? colFilter.hasHeaderRow : structure.hasHeader;
+  const enNoColId = colFilter?.enNoColumnId || structure.defaultEnNoId;
+  const dateTimeColId = colFilter?.dateTimeColumnId || structure.defaultDateTimeId;
+  const selectedColIds = (colFilter?.selectedColumnIds && colFilter.selectedColumnIds.length > 0)
+    ? colFilter.selectedColumnIds
+    : structure.defaultSelectedIds;
+
+  // Resolve mapped column indexes
+  const enNoColObj = detectedColumns.find(c => c.id === enNoColId);
+  const dateTimeColObj = detectedColumns.find(c => c.id === dateTimeColId);
+  const enNoIndex = enNoColObj ? enNoColObj.index : -1;
+  const dateTimeIndex = dateTimeColObj ? dateTimeColObj.index : -1;
 
   let hasFoundHeader = false;
 
@@ -144,12 +381,14 @@ export function parseAttendanceText(
       return;
     }
 
+    const tokens = splitLineTokens(trimmed, colFilter?.inputDelimiter || 'auto');
+
     // Check if this is the header line
-    if (!hasFoundHeader) {
-      const headerCheck = analyzeHeader(trimmed);
-      if (headerCheck.isHeader) {
+    if (!hasFoundHeader && hasHeaderRow) {
+      const isHeader = checkIsHeaderRow(tokens);
+      if (isHeader || idx === 0) {
         hasFoundHeader = true;
-        return; // Skip header line from conversion data
+        return; // Skip header line from data processing
       }
     }
 
@@ -161,67 +400,45 @@ export function parseAttendanceText(
     let mode = '';
     let ioMd = '';
 
-    // Strategy 1: Tab-delimited parsing
-    if (trimmed.includes('\t')) {
-      const parts = trimmed.split('\t').map(p => p.trim());
-      if (parts.length >= 4) {
-        no = parts[0] || '';
-        mchn = parts[1] || '';
-        enNo = parts[2] || '';
-        name = parts[3] || '';
-        mode = parts[4] || '';
-        ioMd = parts[5] || '';
-        dateTime = parts[parts.length - 1] || '';
-        
-        if (!/^\d+$/.test(enNo)) {
-          const foundEnNo = parts.find(p => /^\d{4,}$/.test(p));
-          if (foundEnNo) enNo = foundEnNo;
-        }
-        if (!dateTimeRegex.test(dateTime)) {
-          const foundDt = parts.find(p => dateTimeRegex.test(p));
-          if (foundDt) dateTime = foundDt;
-        }
-      }
+    const extractedMap: Record<string, string> = {};
+
+    // 1. Extract values from mapped columns
+    if (enNoIndex >= 0 && tokens[enNoIndex] !== undefined) {
+      enNo = tokens[enNoIndex].trim();
+    }
+    if (dateTimeIndex >= 0 && tokens[dateTimeIndex] !== undefined) {
+      dateTime = tokens[dateTimeIndex].trim();
     }
 
-    // Strategy 2: If Tab parsing failed, try Regex extraction
-    if (!enNo || !dateTime) {
+    // 2. Fallbacks if mapped columns are empty or not found
+    if (!enNo) {
+      const foundEnNo = tokens.find(t => /^\d{1,15}$/.test(t)) || trimmed.match(enNoRegex)?.[0];
+      if (foundEnNo) enNo = foundEnNo;
+    }
+
+    if (!dateTime || !dateTimeRegex.test(dateTime)) {
       const dtMatch = trimmed.match(dateTimeRegex);
       if (dtMatch) {
         dateTime = dtMatch[0];
-        
-        const withoutDt = trimmed.replace(dtMatch[0], ' ');
-        const tokens = withoutDt.split(/\s+/).filter(Boolean);
-        
-        if (tokens.length >= 1) {
-          if (tokens.length >= 3 && /^\d+$/.test(tokens[0]) && /^\d+$/.test(tokens[1]) && /^\d{3,}$/.test(tokens[2])) {
-            no = tokens[0];
-            mchn = tokens[1];
-            enNo = tokens[2];
-            name = tokens.slice(3, tokens.length - 2).join(' ');
-          } else {
-            const foundDigit = tokens.find(t => /^\d{4,}$/.test(t)) || tokens.find(t => /^\d+$/.test(t));
-            if (foundDigit) enNo = foundDigit;
-          }
-        }
       }
     }
 
-    // Strategy 3: Multi-space column splitting
-    if (!enNo || !dateTime) {
-      const parts = trimmed.split(/\s{2,}/).map(p => p.trim()).filter(Boolean);
-      if (parts.length >= 2) {
-        const foundDt = parts.find(p => dateTimeRegex.test(p));
-        const foundEnNo = parts.find(p => enNoRegex.test(p));
-        if (foundDt) dateTime = foundDt;
-        if (foundEnNo) enNo = foundEnNo;
+    // Extract other standard fields for display if available
+    tokens.forEach((val, colIdx) => {
+      const colObj = detectedColumns.find(c => c.index === colIdx);
+      if (colObj) {
+        extractedMap[colObj.id] = val.trim();
+        if (colObj.role === 'name') name = val.trim();
+        if (colObj.role === 'no') no = val.trim();
+        if (colObj.role === 'mchn') mchn = val.trim();
+        if (colObj.role === 'mode') mode = val.trim();
+        if (colObj.role === 'ioMd') ioMd = val.trim();
       }
-    }
+    });
 
     if (enNo && dateTime) {
       const normalizedDt = normalizeDateTime(dateTime);
       const convertedEnNo = convertEnNo(enNo, prefixCode);
-      const csvLine = `${convertedEnNo}${delimiter}${normalizedDt}${delimiter}`;
       const dateInfo = extractDateInfo(normalizedDt);
 
       if (dateInfo) {
@@ -235,6 +452,36 @@ export function parseAttendanceText(
           count: currentCount + 1,
         });
       }
+
+      // 3. Assemble CSV Line based on user's selected column order (Rule 3 & 4)
+      const lineComponents: string[] = [];
+
+      selectedColIds.forEach((cId) => {
+        const colDef = detectedColumns.find(c => c.id === cId);
+        if (!colDef) return;
+
+        if (cId === enNoColId || colDef.role === 'enNo') {
+          // Output converted EnNo with 1st digit replaced by prefix
+          lineComponents.push(convertedEnNo);
+        } else if (cId === dateTimeColId || colDef.role === 'dateTime') {
+          // Output normalized DateTime
+          lineComponents.push(normalizedDt);
+        } else {
+          // Output other column value
+          const rawVal = extractedMap[cId] !== undefined
+            ? extractedMap[cId]
+            : (tokens[colDef.index] || '');
+          lineComponents.push(rawVal);
+        }
+      });
+
+      // If user selected 0 columns, fallback to standard [EnNo, DateTime]
+      if (lineComponents.length === 0) {
+        lineComponents.push(convertedEnNo, normalizedDt);
+      }
+
+      // Rule 4: Data kolom dipisahkan oleh koma/titik koma, dan diakhiri oleh koma/titik koma pada setiap barisnya
+      const csvLine = lineComponents.join(delimiter) + delimiter;
 
       parsedRows.push({
         lineNumber: lineNum,
@@ -253,6 +500,8 @@ export function parseAttendanceText(
         year: dateInfo?.year,
         month: dateInfo?.month,
         day: dateInfo?.day,
+        rawColumns: tokens,
+        extractedValues: extractedMap,
       });
     } else {
       parsedRows.push({
@@ -263,7 +512,8 @@ export function parseAttendanceText(
         normalizedDateTime: '-',
         csvLine: `[Gagal diproses baris ${lineNum}]: ${trimmed}`,
         isValid: false,
-        errorMessage: 'Format EnNo atau DateTime tidak terdeteksi',
+        errorMessage: 'Format EnNo atau DateTime tidak terdeteksi pada baris ini',
+        rawColumns: tokens,
       });
     }
   });
@@ -282,7 +532,7 @@ export function parseAttendanceText(
 
     filteredRows = parsedRows.filter((r) => {
       if (!r.isValid) return false;
-      if (!r.dateKey) return false; // Exclude if dateKey is missing when filter is active
+      if (!r.dateKey) return false;
       return selectedKeysSet.has(r.dateKey);
     });
   } else {
@@ -291,6 +541,10 @@ export function parseAttendanceText(
 
   const validCount = filteredRows.length;
   const errorCount = parsedRows.filter(r => !r.isValid).length;
+
+  // Assemble Header Line
+  // e.g. ",,x" or ";;x" or matching header configuration
+  const headerLine = options.customHeaderFull || `${delimiter}${delimiter}${options.headerTag || 'x'}`;
 
   // Assemble full CSV content strictly matching filteredRows
   const validCsvLines = filteredRows.map(r => r.csvLine);
@@ -310,6 +564,8 @@ export function parseAttendanceText(
     outputFileName: options.outputFileName || `absensi_${options.prefixCode || '2'}_${new Date().toISOString().slice(0, 10)}.csv`,
     delimiter,
     prefixUsed: prefixCode,
+    detectedColumns,
+    selectedColumnIds: selectedColIds,
     availableDates,
   };
 }
@@ -319,22 +575,22 @@ export function parseAttendanceText(
  */
 export const SAMPLE_TXT_DATA = `No\tMchn\tEnNo\t\tName\t\tMode\tIOMd\tDateTime\t
 000001\t1\t000000045\tai cumyati    \t1\t0\t2025/05/12  15:47:14
-000002\t1\t000000043\tai rohaeti    \t1\t0\t2025/05/12  15:47:22
+000002\t1\t43\tai rohaeti    \t1\t0\t2025/05/12  15:47:22
 000003\t1\t000000218\tPipih S       \t1\t0\t2025/05/12  15:47:27
-000004\t1\t000000074\tsri rahayu    \t1\t0\t2025/05/12  15:47:33
+000004\t1\t74\tsri rahayu    \t1\t0\t2025/05/12  15:47:33
 000005\t1\t000000029\tsri endah     \t1\t0\t2025/05/12  15:47:38
-000006\t1\t000000038\tcahyati g1    \t1\t0\t2025/05/13  07:15:10
+000006\t1\t38\tcahyati g1    \t1\t0\t2025/05/13  07:15:10
 000007\t1\t000000193\teti Rohaeti   \t1\t0\t2025/05/13  07:18:48
 000008\t1\t000000171\tRian kusuma   \t1\t0\t2025/05/13  07:22:54
-000009\t1\t000000114\tyani s g1     \t1\t0\t2025/05/13  16:01:20
+000009\t1\t114\tyani s g1     \t1\t0\t2025/05/13  16:01:20
 000010\t1\t000000055\tahmad a       \t1\t0\t2025/05/13  16:05:44
 000011\t1\t000000052\ttina r        \t1\t0\t2025/05/14  08:00:15
-000012\t1\t000000011\tai ratna      \t1\t0\t2025/05/14  08:02:14
+000012\t1\t11\tai ratna      \t1\t0\t2025/05/14  08:02:14
 000013\t1\t000000044\tisum sumarni  \t1\t0\t2025/05/14  17:30:19
-000014\t1\t000000003\tsanti a       \t1\t0\t2025/05/14  17:35:25
+000014\t1\t3\tsanti a       \t1\t0\t2025/05/14  17:35:25
 000015\t1\t000000197\tAi Hayat      \t1\t0\t2025/06/01  07:45:30
-000016\t1\t000000059\tepul s        \t1\t0\t2025/06/01  07:48:36
+000016\t1\t59\tepul s        \t1\t0\t2025/06/01  07:48:36
 000017\t1\t000000124\tiis karmilah  \t1\t0\t2025/06/01  17:00:41
 000018\t1\t000000115\tbudi satria   \t1\t0\t2025/06/01  17:05:46
 000019\t1\t000000164\tMarlina       \t1\t0\t2025/06/02  08:10:52
-000020\t1\t000000118\tadi irawan    \t1\t0\t2025/06/02  08:15:59`;
+000020\t1\t118\tadi irawan    \t1\t0\t2025/06/02  08:15:59`;

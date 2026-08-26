@@ -1,9 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AppSettings, ConversionResult, RawAttendanceRow, DateFilterSelection } from '../types';
-import { parseAttendanceText, SAMPLE_TXT_DATA } from '../utils/parser';
+import {
+  AppSettings,
+  ConversionResult,
+  RawAttendanceRow,
+  DateFilterSelection,
+  ColumnFilterConfig,
+  DetectedColumn
+} from '../types';
+import { parseAttendanceText, detectFileStructure, SAMPLE_TXT_DATA } from '../utils/parser';
 import { syncToGoogleAppsScript, SyncResult } from '../utils/googleSheets';
 import { saveHistoryItem, saveToLocalDatabase } from '../utils/storage';
 import { DateTimeFilterCard } from './DateTimeFilterCard';
+import { ColumnFilterCard } from './ColumnFilterCard';
 import {
   Upload,
   FileText,
@@ -28,7 +36,8 @@ import {
   Filter,
   Calendar,
   Database,
-  Save
+  Save,
+  Columns
 } from 'lucide-react';
 
 interface TransactionViewProps {
@@ -54,23 +63,33 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // 3. Filter Kolom DateTime (Excel-Style)
+  // 3. Filter Kolom Sumber Data (.txt Column Filter & Mapping)
+  const initialStructure = detectFileStructure(SAMPLE_TXT_DATA, 'auto');
+  const [columnFilter, setColumnFilter] = useState<ColumnFilterConfig>({
+    inputDelimiter: 'auto',
+    hasHeaderRow: initialStructure.hasHeader,
+    enNoColumnId: initialStructure.defaultEnNoId,
+    dateTimeColumnId: initialStructure.defaultDateTimeId,
+    selectedColumnIds: initialStructure.defaultSelectedIds,
+  });
+
+  // 4. Filter Kolom DateTime (Excel-Style)
   const [dateFilter, setDateFilter] = useState<DateFilterSelection>({
     enabled: false,
     selectedDateKeys: [],
   });
 
-  // 4. Pilihan Pemisah (Delimiter: ',' atau ';')
+  // 5. Pilihan Pemisah Output CSV (Delimiter: ',' atau ';')
   const [delimiter, setDelimiter] = useState<',' | ';'>(settings.defaultDelimiter || ',');
 
-  // 5. Input Box Penamaan File .csv
+  // 6. Input Box Penamaan File .csv
   const generateDefaultFileName = (prefix: string) => {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     return `hasil_absensi_${prefix}_${today}.csv`;
   };
   const [outputFileName, setOutputFileName] = useState<string>(generateDefaultFileName(defaultPrefix));
 
-  // 6. Hasil Konversi & Tab Preview
+  // 7. Hasil Konversi & Tab Preview
   const [conversionResult, setConversionResult] = useState<ConversionResult | null>(null);
   const [activeResultTab, setActiveResultTab] = useState<'terminal' | 'table'>('terminal');
   const [searchFilter, setSearchFilter] = useState('');
@@ -97,7 +116,8 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     prefixToUse: string = selectedPrefix,
     delimToUse: ',' | ';' = delimiter,
     fileNameToUse: string = outputFileName,
-    activeFilter: DateFilterSelection = dateFilter
+    activeFilter: DateFilterSelection = dateFilter,
+    activeColFilter: ColumnFilterConfig = columnFilter
   ) => {
     if (!textToParse.trim()) {
       setConversionResult(null);
@@ -112,6 +132,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
       originalFileName,
       outputFileName: fileNameToUse,
       dateFilter: activeFilter,
+      columnFilter: activeColFilter,
     });
 
     setConversionResult(result);
@@ -120,6 +141,11 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
     // Save to history if rows present
     if (result.validCount > 0) {
+      const selectedColNames = result.detectedColumns
+        .filter(c => result.selectedColumnIds.includes(c.id))
+        .map(c => c.label.split(' ')[0])
+        .join('+');
+
       saveHistoryItem({
         id: Date.now().toString(),
         timestamp: new Date().toISOString(),
@@ -130,15 +156,17 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         rowCount: result.validCount,
         csvContent: result.csvContent,
         syncedToSheets: false,
-        filterApplied: activeFilter.enabled ? `${result.validCount} dari ${result.totalUnfilteredValidCount} baris` : undefined,
+        filterApplied: activeFilter.enabled
+          ? `Tgl: ${result.validCount}/${result.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
+          : `Kolom: [${selectedColNames}]`,
       });
     }
   };
 
   // Run conversion whenever inputs change
   useEffect(() => {
-    handleConvert(rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter);
-  }, [rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter, settings.customHeaderPrefix]);
+    handleConvert(rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter, columnFilter);
+  }, [rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter, columnFilter, settings.customHeaderPrefix]);
 
   const handleFileUpload = (file: File) => {
     if (!file) return;
@@ -153,7 +181,18 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     reader.onload = (e) => {
       const content = (e.target?.result as string) || '';
       setRawInputText(content);
-      // Reset filter on new file
+      
+      // Auto-detect columns from uploaded file
+      const detected = detectFileStructure(content, columnFilter.inputDelimiter);
+      setColumnFilter({
+        inputDelimiter: columnFilter.inputDelimiter,
+        hasHeaderRow: detected.hasHeader,
+        enNoColumnId: detected.defaultEnNoId,
+        dateTimeColumnId: detected.defaultDateTimeId,
+        selectedColumnIds: detected.defaultSelectedIds,
+      });
+
+      // Reset date filter on new file
       setDateFilter({
         enabled: false,
         selectedDateKeys: [],
@@ -216,11 +255,18 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   const handleSaveToLocalDb = () => {
     if (!conversionResult || conversionResult.validCount === 0) return;
 
+    const selectedColNames = (conversionResult.detectedColumns || [])
+      .filter(c => conversionResult.selectedColumnIds.includes(c.id))
+      .map(c => c.label.split(' ')[0])
+      .join('+');
+
     const res = saveToLocalDatabase(conversionResult.rows, {
       sourceFile: originalFileName,
       prefixUsed: selectedPrefix,
       delimiter,
-      filterApplied: dateFilter.enabled ? `${conversionResult.validCount} dari ${conversionResult.totalUnfilteredValidCount} baris` : undefined,
+      filterApplied: dateFilter.enabled
+        ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
+        : `Kolom: [${selectedColNames}]`,
     });
 
     setLocalDbFeedback(res);
@@ -232,11 +278,18 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
     // If Apps Script URL is empty, automatically save to Local Database as fallback!
     if (!settings.appsScriptUrl) {
-      const localRes = saveToLocalDatabase(conversionResult.rows, {
+      const selectedColNames = (conversionResult.detectedColumns || [])
+        .filter(c => conversionResult.selectedColumnIds.includes(c.id))
+        .map(c => c.label.split(' ')[0])
+        .join('+');
+
+      saveToLocalDatabase(conversionResult.rows, {
         sourceFile: originalFileName,
         prefixUsed: selectedPrefix,
         delimiter,
-        filterApplied: dateFilter.enabled ? `${conversionResult.validCount} dari ${conversionResult.totalUnfilteredValidCount} baris` : undefined,
+        filterApplied: dateFilter.enabled
+          ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
+          : `Kolom: [${selectedColNames}]`,
       });
 
       setSyncStatus({
@@ -275,6 +328,16 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     setOriginalFileName('attendance_log_sample.txt');
     setFileSizeStr('Sample Data (20 baris)');
     setOutputFileName(generateDefaultFileName(selectedPrefix));
+    
+    const detected = detectFileStructure(SAMPLE_TXT_DATA, 'auto');
+    setColumnFilter({
+      inputDelimiter: 'auto',
+      hasHeaderRow: detected.hasHeader,
+      enNoColumnId: detected.defaultEnNoId,
+      dateTimeColumnId: detected.defaultDateTimeId,
+      selectedColumnIds: detected.defaultSelectedIds,
+    });
+
     setDateFilter({
       enabled: false,
       selectedDateKeys: [],
@@ -311,6 +374,11 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   const totalPages = Math.ceil(filteredRows.length / pageSize) || 1;
   const paginatedRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
+  // Active selected columns definitions for dynamic rendering
+  const activeSelectedColumns = (conversionResult?.detectedColumns || []).filter(c =>
+    (columnFilter.selectedColumnIds || []).includes(c.id)
+  );
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-10">
 
@@ -328,6 +396,12 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               <span className="text-[10px] font-mono font-bold bg-blue-50 text-blue-700 px-2 py-0.5 rounded border border-blue-200">
                 RULE 1-5 AKTIF
               </span>
+              {columnFilter.selectedColumnIds.length > 0 && (
+                <span className="text-[10px] font-mono font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded border border-indigo-200 flex items-center space-x-1">
+                  <Columns className="w-3 h-3" />
+                  <span>{columnFilter.selectedColumnIds.length} KOLOM DIPILIH</span>
+                </span>
+              )}
               {dateFilter.enabled && (
                 <span className="text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded border border-emerald-300 flex items-center space-x-1">
                   <Filter className="w-3 h-3" />
@@ -336,7 +410,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               )}
             </div>
             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-              Ekstraksi EnNo &amp; DateTime &bull; Ganti Digit Pertama &bull; Filter DateTime &bull; Export CSV &bull; Penyimpanan Database Lokal &amp; Sheets
+              Filter Kolom Sumber .txt &bull; Filter DateTime &bull; Inisial Digit Pertama &bull; Export CSV &bull; Database Lokal &amp; Sheets
             </p>
           </div>
         </div>
@@ -424,11 +498,13 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
             {/* Transform indicator */}
             <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] font-mono flex items-center justify-between text-slate-600">
-              <span>Origin: <strong className="text-slate-800">000000045</strong></span>
+              <div>
+                <span>Origin: <strong className="text-slate-800">45</strong> / <strong className="text-slate-800">000000045</strong></span>
+              </div>
               <ArrowRight className="w-3.5 h-3.5 text-blue-500" />
-              <span className="bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-900">
-                Hasil: <span className="font-bold text-emerald-600">{selectedPrefix}</span>00000045
-              </span>
+              <div className="bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-900">
+                <span>Hasil: <span className="font-bold text-emerald-600">{selectedPrefix}</span>00000045 <span className="text-[10px] text-blue-600 font-bold">(9 digit)</span></span>
+              </div>
             </div>
           </div>
 
@@ -564,12 +640,12 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
           <div className="mt-auto p-3 bg-blue-50 border border-blue-100 rounded text-[11px] text-blue-800 font-medium">
             <p className="leading-relaxed">
-              <strong>Aturan Ekstraksi:</strong> Hanya kolom <span className="font-mono font-bold">EnNo</span> dan <span className="font-mono font-bold">DateTime</span> yang diekstrak. Digit pertama EnNo diganti dengan kode awal terpilih.
+              <strong>Aturan EnNo (Urutan 1):</strong> Total panjang nomor absensi selalu dipastikan <strong>tepat 9 digit</strong>. Jika nomor dari berkas .txt kurang dari 9 digit (misal: <code>45</code> atau <code>0045</code>), sistem akan otomatis menambahkan angka nol di depan (leading zero) dan mengganti digit pertama dengan kode awalan terpilih [<strong>{selectedPrefix}</strong>] &rarr; menjadi <code>{selectedPrefix}00000045</code> (9 digit).
             </p>
           </div>
         </section>
 
-        {/* RIGHT COLUMN: Output & Delimiter Config (6 cols) */}
+        {/* RIGHT COLUMN: Output, Delimiter Config & Column Filter (6 cols) */}
         <section className="lg:col-span-6 bg-white border border-slate-200 p-5 sm:p-6 rounded flex flex-col gap-5 shadow-xs">
           
           {/* STEP 3: LOKASI & PENAMAAN FILE .CSV */}
@@ -637,6 +713,18 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               </p>
             </div>
           </div>
+
+          {/* DYNAMIC COLUMN FILTER & MAPPING CARD */}
+          {conversionResult && conversionResult.detectedColumns.length > 0 && (
+            <div className="pt-2 border-t border-slate-100">
+              <ColumnFilterCard
+                detectedColumns={conversionResult.detectedColumns}
+                columnFilter={columnFilter}
+                onChangeColumnFilter={(newColFilter) => setColumnFilter(newColFilter)}
+                selectedPrefix={selectedPrefix}
+              />
+            </div>
+          )}
 
           {/* STEP 4: PROSES KONVERSI & ACTIONS */}
           <div className="space-y-3 pt-2 border-t border-slate-100">
@@ -807,7 +895,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               <div className="flex items-center space-x-1.5 font-mono text-[10px] bg-slate-800 px-2.5 py-0.5 rounded text-slate-300">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 <span>
-                  STATUS: OK ({conversionResult.validCount} BARIS {dateFilter.enabled ? 'TERFILTER' : 'VALID'})
+                  STATUS: OK ({conversionResult.validCount} BARIS {dateFilter.enabled ? 'TERFILTER' : 'VALID'} &bull; {columnFilter.selectedColumnIds.length} KOLOM)
                 </span>
               </div>
             </div>
@@ -824,7 +912,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                       setSearchFilter(e.target.value);
                       setCurrentPage(1);
                     }}
-                    placeholder="Cari EnNo / Nama..."
+                    placeholder="Cari data..."
                     className="text-xs pl-8 pr-3 py-1 bg-slate-800 border border-slate-700 rounded text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 w-44"
                   />
                 </div>
@@ -863,14 +951,12 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
           {activeResultTab === 'terminal' && (
             <div className="font-mono text-xs sm:text-sm leading-relaxed overflow-x-auto">
               <div className="text-slate-500 text-xs mb-3 border-b border-slate-800/80 pb-2 flex flex-wrap justify-between gap-2">
-                <span>Nama File Target: {outputFileName}</span>
+                <span>Nama File: <strong className="text-slate-300">{outputFileName}</strong></span>
                 <span>
-                  Prefix: [{selectedPrefix}] &bull; Delimiter: [{delimiter}] &bull;{' '}
-                  {dateFilter.enabled ? (
-                    <span className="text-emerald-400 font-bold">Filter Tanggal Aktif ({conversionResult.validCount} Baris)</span>
-                  ) : (
-                    <span>Semua Tanggal ({conversionResult.validCount} Baris)</span>
-                  )}
+                  Prefix: [<strong className="text-emerald-400">{selectedPrefix}</strong>] &bull; Delimiter: [{delimiter}] &bull; Kolom:{' '}
+                  <span className="text-blue-300 font-bold">
+                    [{conversionResult.detectedColumns.filter(c => columnFilter.selectedColumnIds.includes(c.id)).map(c => c.label.split(' ')[0]).join(' &rarr; ')}]
+                  </span>
                 </span>
               </div>
 
@@ -880,55 +966,52 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   {conversionResult.headerLine}
                 </div>
 
-                {/* Converted Rows with Neon Emerald Highlight on Initial Digit */}
-                {conversionResult.rows.filter(r => r.isValid).slice(0, 20).map((row, i) => {
-                  const restOfEnNo = row.convertedEnNo.slice(selectedPrefix.length);
-                  return (
-                    <div key={row.lineNumber} className="hover:bg-slate-800/40 px-1 py-0.5 rounded transition-colors flex items-center space-x-2">
-                      <span className="text-slate-600 text-[11px] w-6 text-right select-none">{i + 1}</span>
-                      <span>
-                        <span className="text-emerald-400 font-bold">{selectedPrefix}</span>
-                        <span>{restOfEnNo}</span>
-                        <span className="text-blue-400">{delimiter}</span>
-                        <span className="text-slate-200">{row.normalizedDateTime}</span>
-                        <span className="text-blue-400">{delimiter}</span>
+                {/* Converted Rows */}
+                {conversionResult.rows.filter(r => r.isValid).slice(0, 25).map((row, i) => (
+                  <div key={row.lineNumber} className="hover:bg-slate-800/40 px-1 py-0.5 rounded transition-colors flex items-center space-x-2">
+                    <span className="text-slate-600 text-[11px] w-6 text-right select-none">{i + 1}</span>
+                    <span className="text-slate-200">
+                      {row.csvLine}
+                    </span>
+                    {row.name && (
+                      <span className="text-slate-600 text-xs italic ml-3 hidden sm:inline">
+                        // {row.name}
                       </span>
-                      {row.name && (
-                        <span className="text-slate-600 text-xs italic ml-3 hidden sm:inline">
-                          // {row.name}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                    )}
+                  </div>
+                ))}
 
-                {conversionResult.rows.filter(r => r.isValid).length > 20 && (
+                {conversionResult.rows.filter(r => r.isValid).length > 25 && (
                   <p className="text-slate-600 italic mt-3 pt-2 border-t border-slate-800 text-xs">
-                    [... {conversionResult.rows.filter(r => r.isValid).length - 20} baris lainnya dipotong untuk pratinjau. Unduh file .CSV untuk data lengkap.]
+                    [... {conversionResult.rows.filter(r => r.isValid).length - 25} baris lainnya dipotong untuk pratinjau. Unduh file .CSV untuk data lengkap.]
                   </p>
                 )}
 
                 {conversionResult.rows.filter(r => r.isValid).length === 0 && (
                   <div className="p-4 text-center text-amber-400 bg-amber-950/30 border border-amber-900/50 rounded">
-                    Tidak ada data absensi yang sesuai dengan filter DateTime yang dipilih.
+                    Tidak ada data absensi yang sesuai dengan filter DateTime atau Kolom yang dipilih.
                   </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* TAB 2: GEOMETRIC DATA GRID */}
+          {/* TAB 2: DYNAMIC GEOMETRIC DATA GRID */}
           {activeResultTab === 'table' && (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs font-mono">
                 <thead className="border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[10px]">
                   <tr>
                     <th className="py-2.5 px-3">#</th>
-                    <th className="py-2.5 px-3">EnNo (Hasil)</th>
-                    <th className="py-2.5 px-3">DateTime</th>
-                    <th className="py-2.5 px-3">EnNo Asli</th>
-                    <th className="py-2.5 px-3">Nama</th>
-                    <th className="py-2.5 px-3">Format Baris CSV</th>
+                    {activeSelectedColumns.map(col => (
+                      <th key={col.id} className="py-2.5 px-3">
+                        {col.label}
+                        {col.id === columnFilter.enNoColumnId && (
+                          <span className="text-emerald-400 ml-1">(Digit 1: {selectedPrefix})</span>
+                        )}
+                      </th>
+                    ))}
+                    <th className="py-2.5 px-3">Format Output CSV</th>
                     <th className="py-2.5 px-3 text-center">Status</th>
                   </tr>
                 </thead>
@@ -936,8 +1019,8 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   {/* Header row representation */}
                   <tr className="bg-slate-800/40 text-blue-300">
                     <td className="py-2 px-3 text-slate-600">0</td>
-                    <td colSpan={4} className="py-2 px-3 text-slate-400 italic">
-                      [Tag Header Baris 1]
+                    <td colSpan={activeSelectedColumns.length} className="py-2 px-3 text-slate-400 italic">
+                      [Tag Header Baris 1: {conversionResult.headerLine}]
                     </td>
                     <td className="py-2 px-3 text-blue-400 font-bold font-mono">
                       {conversionResult.headerLine}
@@ -954,18 +1037,38 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                       <td className="py-2 px-3 text-slate-600">
                         {(currentPage - 1) * pageSize + idx + 1}
                       </td>
-                      <td className="py-2 px-3 font-bold text-emerald-400">
-                        {row.convertedEnNo}
-                      </td>
-                      <td className="py-2 px-3 text-slate-200">
-                        {row.normalizedDateTime}
-                      </td>
-                      <td className="py-2 px-3 text-slate-500">
-                        {row.enNo}
-                      </td>
-                      <td className="py-2 px-3 text-slate-400 capitalize">
-                        {row.name || '-'}
-                      </td>
+
+                      {activeSelectedColumns.map(col => {
+                        const isEnNo = col.id === columnFilter.enNoColumnId || col.role === 'enNo';
+                        const isDateTime = col.id === columnFilter.dateTimeColumnId || col.role === 'dateTime';
+
+                        let displayVal = '-';
+                        if (isEnNo) {
+                          displayVal = row.convertedEnNo;
+                        } else if (isDateTime) {
+                          displayVal = row.normalizedDateTime;
+                        } else if (row.extractedValues && row.extractedValues[col.id] !== undefined) {
+                          displayVal = row.extractedValues[col.id];
+                        } else if (row.rawColumns && row.rawColumns[col.index] !== undefined) {
+                          displayVal = row.rawColumns[col.index];
+                        }
+
+                        return (
+                          <td
+                            key={col.id}
+                            className={`py-2 px-3 ${
+                              isEnNo
+                                ? 'font-bold text-emerald-400'
+                                : isDateTime
+                                ? 'text-slate-200'
+                                : 'text-slate-300'
+                            }`}
+                          >
+                            {displayVal || '-'}
+                          </td>
+                        );
+                      })}
+
                       <td className="py-2 px-3 text-slate-300 bg-slate-950/40 text-[11px]">
                         {row.csvLine}
                       </td>
