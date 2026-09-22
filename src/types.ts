@@ -11,6 +11,7 @@ export interface AppSettings {
   prefixCodes: PrefixCode[];
   defaultDelimiter: ',' | ';';
   defaultDateSeparator: '-' | '/'; // Pemisah tanggal e.g. "-" (YYYY-MM-DD) atau "/" (YYYY/MM/DD)
+  defaultLineEnding?: '\r\n' | '\n'; // Tanda enter / line break akhir baris: "\r\n" (Windows CRLF) atau "\n" (Unix LF)
   customHeaderPrefix: string; // e.g. "x" to produce ",,x" or ";;x"
   defaultOutputName: string;
   lastUpdated?: string;
@@ -79,6 +80,7 @@ export interface ConversionResult {
   outputFileName: string;
   delimiter: ',' | ';';
   dateSeparator: '-' | '/';
+  lineEnding?: '\r\n' | '\n';
   prefixUsed: string;
   detectedColumns: DetectedColumn[];
   selectedColumnIds: string[];
@@ -99,6 +101,7 @@ export interface LocalDatabaseEntry {
   prefixUsed: string;
   delimiter: ',' | ';';
   dateSeparator?: '-' | '/';
+  lineEnding?: '\r\n' | '\n';
   rowCount: number;
   filterApplied?: string;
   records: RawAttendanceRow[];
@@ -112,6 +115,7 @@ export interface ConversionHistoryItem {
   prefixCode: string;
   delimiter: ',' | ';';
   dateSeparator?: '-' | '/';
+  lineEnding?: '\r\n' | '\n';
   rowCount: number;
   csvContent: string;
   syncedToSheets: boolean;

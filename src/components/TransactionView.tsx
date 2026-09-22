@@ -85,6 +85,9 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   // 5b. Pilihan Pemisah Karakter Tanggal (Date Separator: '-' atau '/')
   const [dateSeparator, setDateSeparator] = useState<'-' | '/'>(settings.defaultDateSeparator || '/');
 
+  // 5c. Pilihan Tanda Enter / Line Break Akhir Baris ('\r\n' atau '\n')
+  const [lineEnding, setLineEnding] = useState<'\r\n' | '\n'>(settings.defaultLineEnding || '\r\n');
+
   // 6. Input Box Penamaan File .csv
   const generateDefaultFileName = (prefix: string) => {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -119,12 +122,19 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     }
   }, [settings.defaultDateSeparator]);
 
+  useEffect(() => {
+    if (settings.defaultLineEnding) {
+      setLineEnding(settings.defaultLineEnding);
+    }
+  }, [settings.defaultLineEnding]);
+
   // Execute Conversion
   const handleConvert = (
     textToParse: string = rawInputText,
     prefixToUse: string = selectedPrefix,
     delimToUse: ',' | ';' = delimiter,
     dateSepToUse: '-' | '/' = dateSeparator,
+    lineEndingToUse: '\r\n' | '\n' = lineEnding,
     fileNameToUse: string = outputFileName,
     activeFilter: DateFilterSelection = dateFilter,
     activeColFilter: ColumnFilterConfig = columnFilter
@@ -139,6 +149,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
       prefixCode: prefixToUse,
       delimiter: delimToUse,
       dateSeparator: dateSepToUse,
+      lineEnding: lineEndingToUse,
       headerTag: tag,
       originalFileName,
       outputFileName: fileNameToUse,
@@ -165,6 +176,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         prefixCode: prefixToUse,
         delimiter: delimToUse,
         dateSeparator: dateSepToUse,
+        lineEnding: lineEndingToUse,
         rowCount: result.validCount,
         csvContent: result.csvContent,
         syncedToSheets: false,
@@ -177,8 +189,8 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
   // Run conversion whenever inputs change
   useEffect(() => {
-    handleConvert(rawInputText, selectedPrefix, delimiter, dateSeparator, outputFileName, dateFilter, columnFilter);
-  }, [rawInputText, selectedPrefix, delimiter, dateSeparator, outputFileName, dateFilter, columnFilter, settings.customHeaderPrefix]);
+    handleConvert(rawInputText, selectedPrefix, delimiter, dateSeparator, lineEnding, outputFileName, dateFilter, columnFilter);
+  }, [rawInputText, selectedPrefix, delimiter, dateSeparator, lineEnding, outputFileName, dateFilter, columnFilter, settings.customHeaderPrefix]);
 
   const handleFileUpload = (file: File) => {
     if (!file) return;
@@ -277,6 +289,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
       prefixUsed: selectedPrefix,
       delimiter,
       dateSeparator,
+      lineEnding,
       filterApplied: dateFilter.enabled
         ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
         : `Kolom: [${selectedColNames}]`,
@@ -301,6 +314,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         prefixUsed: selectedPrefix,
         delimiter,
         dateSeparator,
+        lineEnding,
         filterApplied: dateFilter.enabled
           ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
           : `Kolom: [${selectedColNames}]`,
@@ -756,8 +770,57 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5">2025-05-12 15:47:14</span>
                 </button>
               </div>
-              <p className="text-[10px] font-mono text-slate-500 mt-2 text-center">
-                Format Baris: <span className="text-slate-900 font-bold">{selectedPrefix}00000045{delimiter}2025{dateSeparator}05{dateSeparator}12 15:47:14{delimiter}</span>
+            </div>
+
+            {/* Line Break (Enter) Architecture Buttons (\r\n or \n) */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1 uppercase tracking-wider flex items-center justify-between">
+                <span>Pilihan Tanda Enter / Line Break Akhir Baris</span>
+                <span className="text-[10px] text-indigo-600 font-mono font-normal lowercase">baris per baris</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLineEnding('\r\n')}
+                  className={`p-3 text-xs font-bold rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
+                    lineEnding === '\r\n'
+                      ? 'border-2 border-indigo-600 text-indigo-700 bg-indigo-50 shadow-xs'
+                      : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="uppercase tracking-wider flex items-center space-x-1">
+                    <span>Windows CRLF (\r\n)</span>
+                  </span>
+                  <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5">Enter Standar Mesin Absensi</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setLineEnding('\n')}
+                  className={`p-3 text-xs font-bold rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
+                    lineEnding === '\n'
+                      ? 'border-2 border-indigo-600 text-indigo-700 bg-indigo-50 shadow-xs'
+                      : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="uppercase tracking-wider flex items-center space-x-1">
+                    <span>Unix LF (\n)</span>
+                  </span>
+                  <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5">Enter Standar Linux / Mac</span>
+                </button>
+              </div>
+              <p className="text-[10px] font-mono text-slate-500 mt-2 text-center flex items-center justify-center flex-wrap gap-1">
+                <span>Format Output:</span>
+                <span className="text-slate-900 font-bold bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                  {selectedPrefix}00000045{delimiter}2025{dateSeparator}05{dateSeparator}12 15:47:14{delimiter}
+                </span>
+                <span className="text-indigo-700 bg-indigo-50 border border-indigo-200 font-bold px-1.5 py-0.5 rounded font-mono text-[10px] flex items-center space-x-1" title="Tanda enter / line break disetiap akhir baris">
+                  <span>↵</span>
+                  <span>{lineEnding === '\r\n' ? 'CRLF (Enter)' : 'LF (Enter)'}</span>
+                </span>
+              </p>
+              <p className="text-[10px] text-slate-400 font-mono text-center mt-0.5">
+                Setiap akhir baris data otomatis diakhiri tanda enter (line break) agar hasil .csv dianggap baris per baris.
               </p>
             </div>
           </div>
@@ -1002,7 +1065,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               <div className="text-slate-500 text-xs mb-3 border-b border-slate-800/80 pb-2 flex flex-wrap justify-between gap-2">
                 <span>Nama File: <strong className="text-slate-300">{outputFileName}</strong></span>
                 <span>
-                  Prefix: [<strong className="text-emerald-400">{selectedPrefix}</strong>] &bull; Delimiter: [{delimiter}] &bull; Kolom:{' '}
+                  Prefix: [<strong className="text-emerald-400">{selectedPrefix}</strong>] &bull; Delim: [{delimiter}] &bull; Line Break: [<strong className="text-indigo-400">{lineEnding === '\r\n' ? 'CRLF' : 'LF'}</strong>] &bull; Kolom:{' '}
                   <span className="text-blue-300 font-bold">
                     [{conversionResult.detectedColumns.filter(c => columnFilter.selectedColumnIds.includes(c.id)).map(c => c.label.split(' ')[0]).join(' &rarr; ')}]
                   </span>
@@ -1011,8 +1074,9 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
               <div className="space-y-1 text-slate-300">
                 {/* Header Tag */}
-                <div className="text-slate-500 font-bold">
-                  {conversionResult.headerLine}
+                <div className="text-slate-500 font-bold flex items-center space-x-1.5">
+                  <span>{conversionResult.headerLine}</span>
+                  <span className="text-[9px] text-indigo-300 font-mono px-1 py-0.2 bg-indigo-950/70 rounded border border-indigo-800/60 select-none" title="Diakhiri tanda enter / line break">↵</span>
                 </div>
 
                 {/* Converted Rows */}
@@ -1022,8 +1086,11 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                     <span className="text-slate-200">
                       {row.csvLine}
                     </span>
+                    <span className="text-[9px] text-indigo-300 font-mono px-1 py-0.2 bg-indigo-950/70 rounded border border-indigo-800/60 select-none shrink-0" title={`Diakhiri tanda enter / line break (${lineEnding === '\r\n' ? 'CRLF \\r\\n' : 'LF \\n'})`}>
+                      ↵
+                    </span>
                     {row.name && (
-                      <span className="text-slate-600 text-xs italic ml-3 hidden sm:inline">
+                      <span className="text-slate-600 text-xs italic ml-3 hidden sm:inline truncate">
                         // {row.name}
                       </span>
                     )}

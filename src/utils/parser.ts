@@ -10,6 +10,7 @@ export interface ParseOptions {
   prefixCode: string;
   delimiter: ',' | ';';
   dateSeparator?: '-' | '/'; // Pemisah tanggal: "-" atau "/"
+  lineEnding?: '\r\n' | '\n'; // Pemisah akhir baris / enter: "\r\n" (Windows CRLF) atau "\n" (Unix LF)
   headerTag?: string; // e.g. "x" to produce ",,x" or custom header
   customHeaderFull?: string;
   originalFileName?: string;
@@ -359,6 +360,7 @@ export function parseAttendanceText(
 ): ConversionResult {
   const delimiter = options.delimiter || ',';
   const dateSeparator: '-' | '/' = options.dateSeparator || '/';
+  const lineEnding: '\r\n' | '\n' = options.lineEnding || '\r\n';
   const prefixCode = options.prefixCode !== undefined ? options.prefixCode : '2';
   const dateFilter = options.dateFilter;
   const colFilter = options.columnFilter;
@@ -567,8 +569,10 @@ export function parseAttendanceText(
   const headerLine = options.customHeaderFull || `${delimiter}${delimiter}${options.headerTag || 'x'}`;
 
   // Assemble full CSV content strictly matching filteredRows
+  // Tanda enter / line break disetiap akhir baris data, agar hasil .csv dianggap baris perbaris
   const validCsvLines = filteredRows.map(r => r.csvLine);
-  const csvContent = [headerLine, ...validCsvLines].join('\n');
+  const allLines = [headerLine, ...validCsvLines];
+  const csvContent = allLines.join(lineEnding) + lineEnding;
 
   return {
     headerLine,
@@ -584,6 +588,7 @@ export function parseAttendanceText(
     outputFileName: options.outputFileName || `absensi_${options.prefixCode || '2'}_${new Date().toISOString().slice(0, 10)}.csv`,
     delimiter,
     dateSeparator,
+    lineEnding,
     prefixUsed: prefixCode,
     detectedColumns,
     selectedColumnIds: selectedColIds,

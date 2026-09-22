@@ -203,6 +203,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ settings }) => {
                         Tgl: [{item.dateSeparator}]
                       </span>
                     )}
+                    <span className="text-[10px] font-mono bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded font-bold">
+                      Enter: [{item.lineEnding === '\n' ? 'LF' : 'CRLF'}]
+                    </span>
                     {item.filterApplied && (
                       <span className="text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
                         Filter: {item.filterApplied}

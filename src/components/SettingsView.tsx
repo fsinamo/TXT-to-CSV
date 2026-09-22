@@ -591,6 +591,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Pilihan karakter pemisah tanggal ini akan menjadi nilai bawaan saat membuka halaman konversi absensi.
             </p>
           </div>
+
+          {/* Default Line Ending Defaults (\r\n or \n) */}
+          <div className="border-t border-slate-100 pt-3">
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2">
+              5. Default Tanda Enter / Line Break Akhir Baris
+            </h4>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const updated: AppSettings = { ...formState, defaultLineEnding: '\r\n' };
+                  setFormState(updated);
+                  onSaveSettings(updated);
+                  saveSettings(updated);
+                }}
+                className={`p-2.5 rounded text-xs font-bold uppercase transition-all cursor-pointer flex flex-col items-center justify-center ${
+                  (formState.defaultLineEnding || '\r\n') === '\r\n'
+                    ? 'border-2 border-indigo-600 text-indigo-700 bg-indigo-50 shadow-xs'
+                    : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <span>Windows CRLF (\r\n)</span>
+                <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5 lowercase font-semibold">Rekomendasi (Mesin Absensi &amp; Excel)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const updated: AppSettings = { ...formState, defaultLineEnding: '\n' };
+                  setFormState(updated);
+                  onSaveSettings(updated);
+                  saveSettings(updated);
+                }}
+                className={`p-2.5 rounded text-xs font-bold uppercase transition-all cursor-pointer flex flex-col items-center justify-center ${
+                  formState.defaultLineEnding === '\n'
+                    ? 'border-2 border-indigo-600 text-indigo-700 bg-indigo-50 shadow-xs'
+                    : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <span>Unix LF (\n)</span>
+                <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5 lowercase">Standar Linux / Mac</span>
+              </button>
+            </div>
+            <p className="text-[10px] text-slate-400 font-mono mt-1.5">
+              Setiap baris data dalam berkas .csv otomatis diakhiri tanda Enter (Line Break) agar selalu terbaca baris per baris secara tepat oleh software mesin absensi.
+            </p>
+          </div>
         </section>
 
       </div>
