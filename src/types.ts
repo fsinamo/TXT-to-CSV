@@ -10,6 +10,7 @@ export interface AppSettings {
   sheetName: string;
   prefixCodes: PrefixCode[];
   defaultDelimiter: ',' | ';';
+  defaultDateSeparator: '-' | '/'; // Pemisah tanggal e.g. "-" (YYYY-MM-DD) atau "/" (YYYY/MM/DD)
   customHeaderPrefix: string; // e.g. "x" to produce ",,x" or ";;x"
   defaultOutputName: string;
   lastUpdated?: string;
@@ -77,6 +78,7 @@ export interface ConversionResult {
   originalFileName: string;
   outputFileName: string;
   delimiter: ',' | ';';
+  dateSeparator: '-' | '/';
   prefixUsed: string;
   detectedColumns: DetectedColumn[];
   selectedColumnIds: string[];
@@ -96,6 +98,7 @@ export interface LocalDatabaseEntry {
   sourceFile: string;
   prefixUsed: string;
   delimiter: ',' | ';';
+  dateSeparator?: '-' | '/';
   rowCount: number;
   filterApplied?: string;
   records: RawAttendanceRow[];
@@ -108,6 +111,7 @@ export interface ConversionHistoryItem {
   outputFileName: string;
   prefixCode: string;
   delimiter: ',' | ';';
+  dateSeparator?: '-' | '/';
   rowCount: number;
   csvContent: string;
   syncedToSheets: boolean;

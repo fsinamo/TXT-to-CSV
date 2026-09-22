@@ -545,6 +545,52 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Default Date Separator Defaults (- or /) */}
+          <div className="border-t border-slate-100 pt-3">
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2">
+              4. Default Pemisah Karakter Tanggal (Date Separator)
+            </h4>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const updated: AppSettings = { ...formState, defaultDateSeparator: '/' };
+                  setFormState(updated);
+                  onSaveSettings(updated);
+                  saveSettings(updated);
+                }}
+                className={`p-2.5 rounded text-xs font-bold uppercase transition-all cursor-pointer flex flex-col items-center justify-center ${
+                  (formState.defaultDateSeparator || '/') === '/'
+                    ? 'border-2 border-emerald-600 text-emerald-700 bg-emerald-50 shadow-xs'
+                    : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <span>Garis Miring ( / )</span>
+                <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5 lowercase">contoh: 2025/05/12</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const updated: AppSettings = { ...formState, defaultDateSeparator: '-' };
+                  setFormState(updated);
+                  onSaveSettings(updated);
+                  saveSettings(updated);
+                }}
+                className={`p-2.5 rounded text-xs font-bold uppercase transition-all cursor-pointer flex flex-col items-center justify-center ${
+                  formState.defaultDateSeparator === '-'
+                    ? 'border-2 border-emerald-600 text-emerald-700 bg-emerald-50 shadow-xs'
+                    : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <span>Strip / Minus ( - )</span>
+                <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5 lowercase">contoh: 2025-05-12</span>
+              </button>
+            </div>
+            <p className="text-[10px] text-slate-400 font-mono mt-1.5">
+              Pilihan karakter pemisah tanggal ini akan menjadi nilai bawaan saat membuka halaman konversi absensi.
+            </p>
+          </div>
         </section>
 
       </div>

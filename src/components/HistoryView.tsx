@@ -198,6 +198,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ settings }) => {
                     <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded uppercase">
                       Delim: {item.delimiter === ',' ? 'Comma' : 'Semicolon'}
                     </span>
+                    {item.dateSeparator && (
+                      <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-bold">
+                        Tgl: [{item.dateSeparator}]
+                      </span>
+                    )}
                     {item.filterApplied && (
                       <span className="text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
                         Filter: {item.filterApplied}

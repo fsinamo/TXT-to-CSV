@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sheetName: 'DataAbsensi',
   prefixCodes: DEFAULT_PREFIX_CODES,
   defaultDelimiter: ',',
+  defaultDateSeparator: '/',
   customHeaderPrefix: 'x',
   defaultOutputName: 'absensi_hasil.csv',
   lastUpdated: new Date().toISOString(),
@@ -32,6 +33,7 @@ export function loadSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      defaultDateSeparator: parsed.defaultDateSeparator === '-' ? '-' : '/',
       prefixCodes: Array.isArray(parsed.prefixCodes) && parsed.prefixCodes.length > 0
         ? parsed.prefixCodes
         : DEFAULT_PREFIX_CODES,
@@ -124,6 +126,7 @@ export function saveToLocalDatabase(
     sourceFile: string;
     prefixUsed: string;
     delimiter: ',' | ';';
+    dateSeparator?: '-' | '/';
     filterApplied?: string;
   }
 ): { success: boolean; totalStored: number; message: string } {
@@ -135,6 +138,7 @@ export function saveToLocalDatabase(
       sourceFile: meta.sourceFile,
       prefixUsed: meta.prefixUsed,
       delimiter: meta.delimiter,
+      dateSeparator: meta.dateSeparator,
       rowCount: records.length,
       filterApplied: meta.filterApplied,
       records: records,

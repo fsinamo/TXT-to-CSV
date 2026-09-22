@@ -82,6 +82,9 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   // 5. Pilihan Pemisah Output CSV (Delimiter: ',' atau ';')
   const [delimiter, setDelimiter] = useState<',' | ';'>(settings.defaultDelimiter || ',');
 
+  // 5b. Pilihan Pemisah Karakter Tanggal (Date Separator: '-' atau '/')
+  const [dateSeparator, setDateSeparator] = useState<'-' | '/'>(settings.defaultDateSeparator || '/');
+
   // 6. Input Box Penamaan File .csv
   const generateDefaultFileName = (prefix: string) => {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -110,11 +113,18 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     }
   }, [settings.prefixCodes, selectedPrefix]);
 
+  useEffect(() => {
+    if (settings.defaultDateSeparator) {
+      setDateSeparator(settings.defaultDateSeparator);
+    }
+  }, [settings.defaultDateSeparator]);
+
   // Execute Conversion
   const handleConvert = (
     textToParse: string = rawInputText,
     prefixToUse: string = selectedPrefix,
     delimToUse: ',' | ';' = delimiter,
+    dateSepToUse: '-' | '/' = dateSeparator,
     fileNameToUse: string = outputFileName,
     activeFilter: DateFilterSelection = dateFilter,
     activeColFilter: ColumnFilterConfig = columnFilter
@@ -128,6 +138,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     const result = parseAttendanceText(textToParse, {
       prefixCode: prefixToUse,
       delimiter: delimToUse,
+      dateSeparator: dateSepToUse,
       headerTag: tag,
       originalFileName,
       outputFileName: fileNameToUse,
@@ -153,6 +164,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         outputFileName: fileNameToUse,
         prefixCode: prefixToUse,
         delimiter: delimToUse,
+        dateSeparator: dateSepToUse,
         rowCount: result.validCount,
         csvContent: result.csvContent,
         syncedToSheets: false,
@@ -165,8 +177,8 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
   // Run conversion whenever inputs change
   useEffect(() => {
-    handleConvert(rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter, columnFilter);
-  }, [rawInputText, selectedPrefix, delimiter, outputFileName, dateFilter, columnFilter, settings.customHeaderPrefix]);
+    handleConvert(rawInputText, selectedPrefix, delimiter, dateSeparator, outputFileName, dateFilter, columnFilter);
+  }, [rawInputText, selectedPrefix, delimiter, dateSeparator, outputFileName, dateFilter, columnFilter, settings.customHeaderPrefix]);
 
   const handleFileUpload = (file: File) => {
     if (!file) return;
@@ -264,6 +276,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
       sourceFile: originalFileName,
       prefixUsed: selectedPrefix,
       delimiter,
+      dateSeparator,
       filterApplied: dateFilter.enabled
         ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
         : `Kolom: [${selectedColNames}]`,
@@ -287,6 +300,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         sourceFile: originalFileName,
         prefixUsed: selectedPrefix,
         delimiter,
+        dateSeparator,
         filterApplied: dateFilter.enabled
           ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
           : `Kolom: [${selectedColNames}]`,
@@ -679,7 +693,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
             {/* Delimiter Architecture Buttons */}
             <div>
               <label className="block text-[11px] font-bold text-slate-600 mb-1 uppercase tracking-wider">
-                Pilihan Karakter Pemisah (Pemisah &amp; Akhir Baris)
+                Pilihan Karakter Pemisah Kolom (Delimiter CSV)
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -708,8 +722,42 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5">Tag Header Baris 1: ;;x</span>
                 </button>
               </div>
-              <p className="text-[10px] font-mono text-slate-500 mt-1.5 text-center">
-                Format Baris: <span className="text-slate-900 font-bold">{selectedPrefix}00000045{delimiter}2025/05/12 15:47:14{delimiter}</span>
+            </div>
+
+            {/* Date Separator Architecture Buttons (- or /) */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1 uppercase tracking-wider">
+                Pilihan Pemisah Karakter Tanggal (Date Separator)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDateSeparator('/')}
+                  className={`p-3 text-xs font-bold rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
+                    dateSeparator === '/'
+                      ? 'border-2 border-emerald-600 text-emerald-700 bg-emerald-50 shadow-xs'
+                      : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="uppercase tracking-wider">Garis Miring ( / )</span>
+                  <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5">2025/05/12 15:47:14</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDateSeparator('-')}
+                  className={`p-3 text-xs font-bold rounded flex flex-col items-center justify-center transition-all cursor-pointer ${
+                    dateSeparator === '-'
+                      ? 'border-2 border-emerald-600 text-emerald-700 bg-emerald-50 shadow-xs'
+                      : 'border border-slate-200 text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="uppercase tracking-wider">Strip / Minus ( - )</span>
+                  <span className="text-[10px] font-mono font-normal opacity-80 mt-0.5">2025-05-12 15:47:14</span>
+                </button>
+              </div>
+              <p className="text-[10px] font-mono text-slate-500 mt-2 text-center">
+                Format Baris: <span className="text-slate-900 font-bold">{selectedPrefix}00000045{delimiter}2025{dateSeparator}05{dateSeparator}12 15:47:14{delimiter}</span>
               </p>
             </div>
           </div>
@@ -722,6 +770,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 columnFilter={columnFilter}
                 onChangeColumnFilter={(newColFilter) => setColumnFilter(newColFilter)}
                 selectedPrefix={selectedPrefix}
+                dateSeparator={dateSeparator}
               />
             </div>
           )}

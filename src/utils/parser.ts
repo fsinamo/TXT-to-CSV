@@ -9,6 +9,7 @@ import {
 export interface ParseOptions {
   prefixCode: string;
   delimiter: ',' | ';';
+  dateSeparator?: '-' | '/'; // Pemisah tanggal: "-" atau "/"
   headerTag?: string; // e.g. "x" to produce ",,x" or custom header
   customHeaderFull?: string;
   originalFileName?: string;
@@ -23,7 +24,7 @@ export interface ParsedDateInfo {
   year: string;    // "2025"
   month: string;   // "05"
   day: string;     // "12"
-  displayDate: string; // "12/05/2025"
+  displayDate: string; // e.g. "12/05/2025" or "12-05-2025"
 }
 
 export const MONTH_NAMES_ID = [
@@ -48,7 +49,7 @@ const HEADER_PATTERNS: Record<string, RegExp> = {
  * Extracts normalized YYYY-MM-DD components from varied date strings
  * (e.g. "2025/05/12 15:47:14", "2025-5-12", "12/05/2025", "12-05-2025 08:00:00")
  */
-export function extractDateInfo(dtStr: string): ParsedDateInfo | null {
+export function extractDateInfo(dtStr: string, dateSeparator: string = '/'): ParsedDateInfo | null {
   if (!dtStr) return null;
   const clean = dtStr.trim();
   
@@ -64,7 +65,7 @@ export function extractDateInfo(dtStr: string): ParsedDateInfo | null {
       year,
       month,
       day,
-      displayDate: `${day}/${month}/${year}`,
+      displayDate: `${day}${dateSeparator}${month}${dateSeparator}${year}`,
     };
   }
 
@@ -80,7 +81,7 @@ export function extractDateInfo(dtStr: string): ParsedDateInfo | null {
       year,
       month,
       day,
-      displayDate: `${day}/${month}/${year}`,
+      displayDate: `${day}${dateSeparator}${month}${dateSeparator}${year}`,
     };
   }
 
@@ -88,12 +89,30 @@ export function extractDateInfo(dtStr: string): ParsedDateInfo | null {
 }
 
 /**
- * Normalizes extra whitespace while preserving date-time structure
- * e.g. "2025/05/12   15:47:14" -> "2025/05/12 15:47:14"
+ * Normalizes extra whitespace while preserving date-time structure,
+ * and formats the date separator with the chosen '-' or '/' character.
+ * e.g. "2025/05/12   15:47:14" with '-' -> "2025-05-12 15:47:14"
+ * e.g. "2025-05-12 15:47:14" with '/' -> "2025/05/12 15:47:14"
  */
-export function normalizeDateTime(dtStr: string): string {
+export function normalizeDateTime(dtStr: string, dateSeparator?: string): string {
   if (!dtStr) return '';
-  return dtStr.trim().replace(/\s+/g, ' ');
+  let clean = dtStr.trim().replace(/\s+/g, ' ');
+  if (!dateSeparator) return clean;
+
+  // Format 1: YYYY[-/]MM[-/]DD [HH:mm:ss]
+  if (/\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b/.test(clean)) {
+    clean = clean.replace(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/, (_, y, m, d) => {
+      return `${y}${dateSeparator}${m.padStart(2, '0')}${dateSeparator}${d.padStart(2, '0')}`;
+    });
+  }
+  // Format 2: DD[-/]MM[-/]YYYY [HH:mm:ss]
+  else if (/\b\d{1,2}[-/]\d{1,2}[-/]\d{4}\b/.test(clean)) {
+    clean = clean.replace(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/, (_, d, m, y) => {
+      return `${d.padStart(2, '0')}${dateSeparator}${m.padStart(2, '0')}${dateSeparator}${y}`;
+    });
+  }
+
+  return clean;
 }
 
 /**
@@ -339,6 +358,7 @@ export function parseAttendanceText(
   options: ParseOptions
 ): ConversionResult {
   const delimiter = options.delimiter || ',';
+  const dateSeparator: '-' | '/' = options.dateSeparator || '/';
   const prefixCode = options.prefixCode !== undefined ? options.prefixCode : '2';
   const dateFilter = options.dateFilter;
   const colFilter = options.columnFilter;
@@ -437,9 +457,9 @@ export function parseAttendanceText(
     });
 
     if (enNo && dateTime) {
-      const normalizedDt = normalizeDateTime(dateTime);
+      const normalizedDt = normalizeDateTime(dateTime, dateSeparator);
       const convertedEnNo = convertEnNo(enNo, prefixCode);
-      const dateInfo = extractDateInfo(normalizedDt);
+      const dateInfo = extractDateInfo(normalizedDt, dateSeparator);
 
       if (dateInfo) {
         const currentCount = dateFrequencyMap.get(dateInfo.dateKey)?.count || 0;
@@ -563,6 +583,7 @@ export function parseAttendanceText(
     originalFileName: options.originalFileName || 'input.txt',
     outputFileName: options.outputFileName || `absensi_${options.prefixCode || '2'}_${new Date().toISOString().slice(0, 10)}.csv`,
     delimiter,
+    dateSeparator,
     prefixUsed: prefixCode,
     detectedColumns,
     selectedColumnIds: selectedColIds,

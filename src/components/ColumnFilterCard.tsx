@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ColumnFilterConfig, DetectedColumn } from '../types';
-import { convertEnNo } from '../utils/parser';
+import { convertEnNo, normalizeDateTime } from '../utils/parser';
 import {
   Columns,
   CheckSquare,
@@ -23,6 +23,7 @@ interface ColumnFilterCardProps {
   columnFilter: ColumnFilterConfig;
   onChangeColumnFilter: (newConfig: ColumnFilterConfig) => void;
   selectedPrefix: string;
+  dateSeparator?: '-' | '/';
 }
 
 export const ColumnFilterCard: React.FC<ColumnFilterCardProps> = ({
@@ -30,6 +31,7 @@ export const ColumnFilterCard: React.FC<ColumnFilterCardProps> = ({
   columnFilter,
   onChangeColumnFilter,
   selectedPrefix,
+  dateSeparator = '/',
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const [showAdvancedMapping, setShowAdvancedMapping] = useState(false);
@@ -290,6 +292,10 @@ export const ColumnFilterCard: React.FC<ColumnFilterCardProps> = ({
                           <strong className="text-emerald-600">{convertEnNo(col.sampleValue, selectedPrefix, 9).substring(0, selectedPrefix.length)}</strong>
                           <span className="text-slate-800 font-medium">{convertEnNo(col.sampleValue, selectedPrefix, 9).substring(selectedPrefix.length)}</span>
                           <span className="text-[9px] text-slate-400 ml-1">(9 digit)</span>
+                        </span>
+                      ) : isDateTime ? (
+                        <span className="text-blue-700 font-medium">
+                          {normalizeDateTime(col.sampleValue, dateSeparator) || col.sampleValue || '-'}
                         </span>
                       ) : (
                         <span className="text-slate-700 font-medium">{col.sampleValue || '-'}</span>
