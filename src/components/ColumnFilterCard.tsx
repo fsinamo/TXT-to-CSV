@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ColumnFilterConfig, DetectedColumn } from '../types';
-import { convertEnNo, normalizeDateTime } from '../utils/parser';
+import { convertEnNo, normalizeDateTime, isNoPrefix } from '../utils/parser';
 import {
   Columns,
   CheckSquare,
@@ -288,11 +288,18 @@ export const ColumnFilterCard: React.FC<ColumnFilterCardProps> = ({
                     <div className="bg-slate-50 border border-slate-200/80 p-1.5 rounded font-mono text-[11px] truncate">
                       <span className="text-slate-400 text-[10px] mr-1">Sample:</span>
                       {isEnNo ? (
-                        <span>
-                          <strong className="text-emerald-600">{convertEnNo(col.sampleValue, selectedPrefix, 9).substring(0, selectedPrefix.length)}</strong>
-                          <span className="text-slate-800 font-medium">{convertEnNo(col.sampleValue, selectedPrefix, 9).substring(selectedPrefix.length)}</span>
-                          <span className="text-[9px] text-slate-400 ml-1">(9 digit)</span>
-                        </span>
+                        isNoPrefix(selectedPrefix) ? (
+                          <span>
+                            <span className="text-emerald-700 font-bold">{col.sampleValue || '-'}</span>
+                            <span className="text-[9px] text-slate-400 ml-1">(Apa Adanya)</span>
+                          </span>
+                        ) : (
+                          <span>
+                            <strong className="text-emerald-600">{convertEnNo(col.sampleValue, selectedPrefix, 9).substring(0, selectedPrefix.length)}</strong>
+                            <span className="text-slate-800 font-medium">{convertEnNo(col.sampleValue, selectedPrefix, 9).substring(selectedPrefix.length)}</span>
+                            <span className="text-[9px] text-slate-400 ml-1">(9 digit)</span>
+                          </span>
+                        )
                       ) : isDateTime ? (
                         <span className="text-blue-700 font-medium">
                           {normalizeDateTime(col.sampleValue, dateSeparator) || col.sampleValue || '-'}
@@ -307,7 +314,7 @@ export const ColumnFilterCard: React.FC<ColumnFilterCardProps> = ({
                       <div className="flex items-center space-x-1">
                         {isEnNo && (
                           <span className="text-[9px] font-mono font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded">
-                            EnNo (Digit 1 Diganti)
+                            {isNoPrefix(selectedPrefix) ? 'EnNo (Apa Adanya)' : 'EnNo (Digit 1 Diganti)'}
                           </span>
                         )}
                         {isDateTime && (
@@ -381,7 +388,11 @@ export const ColumnFilterCard: React.FC<ColumnFilterCardProps> = ({
                       </option>
                     ))}
                   </select>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Digit 1 akan diganti dengan [{selectedPrefix}].</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    {isNoPrefix(selectedPrefix)
+                      ? 'Diambil apa adanya sesuai data asli di berkas .txt.'
+                      : `Digit 1 akan diganti dengan [${selectedPrefix}].`}
+                  </p>
                 </div>
 
                 {/* DateTime Column Mapping */}

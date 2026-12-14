@@ -9,6 +9,7 @@ export interface AppSettings {
   appsScriptUrl: string;
   sheetName: string;
   prefixCodes: PrefixCode[];
+  defaultUseRawEnNo?: boolean; // Jika true, EnNo diambil apa adanya tanpa tambahan awalan
   defaultDelimiter: ',' | ';';
   defaultDateSeparator: '-' | '/'; // Pemisah tanggal e.g. "-" (YYYY-MM-DD) atau "/" (YYYY/MM/DD)
   defaultLineEnding?: '\r\n' | '\n'; // Tanda enter / line break akhir baris: "\r\n" (Windows CRLF) atau "\n" (Unix LF)

@@ -116,10 +116,19 @@ export function normalizeDateTime(dtStr: string, dateSeparator?: string): string
   return clean;
 }
 
+export const NO_PREFIX_CODE = '__NONE__';
+
+export function isNoPrefix(prefixCode?: string): boolean {
+  return prefixCode === NO_PREFIX_CODE || prefixCode === '';
+}
+
 /**
  * Replaces the first character of EnNo with the chosen prefix code,
  * and ensures that the total length is always exactly targetDigits (default: 9),
  * even if the source EnNo in the .txt file has fewer than 9 digits.
+ *
+ * If prefixCode is NO_PREFIX_CODE ('__NONE__') or empty string '',
+ * returns the EnNo completely as-is without any prefix or zero-padding.
  *
  * Examples with prefix "2" and targetDigits 9:
  * - "000000045" (9 digits) -> "200000045"
@@ -130,6 +139,10 @@ export function normalizeDateTime(dtStr: string, dateSeparator?: string): string
  */
 export function convertEnNo(enNo: string, prefixCode: string, targetDigits: number = 9): string {
   const cleanEnNo = (enNo || '').trim();
+  if (isNoPrefix(prefixCode)) {
+    return cleanEnNo;
+  }
+
   const prefix = prefixCode !== undefined ? String(prefixCode).trim() : '';
 
   if (!cleanEnNo) {
@@ -585,7 +598,7 @@ export function parseAttendanceText(
     csvContent,
     convertedAt: new Date().toISOString(),
     originalFileName: options.originalFileName || 'input.txt',
-    outputFileName: options.outputFileName || `absensi_${options.prefixCode || '2'}_${new Date().toISOString().slice(0, 10)}.csv`,
+    outputFileName: options.outputFileName || `absensi_${isNoPrefix(prefixCode) ? 'asli' : (prefixCode || '2')}_${new Date().toISOString().slice(0, 10)}.csv`,
     delimiter,
     dateSeparator,
     lineEnding,

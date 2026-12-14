@@ -7,7 +7,7 @@ import {
   ColumnFilterConfig,
   DetectedColumn
 } from '../types';
-import { parseAttendanceText, detectFileStructure, SAMPLE_TXT_DATA } from '../utils/parser';
+import { parseAttendanceText, detectFileStructure, SAMPLE_TXT_DATA, NO_PREFIX_CODE, isNoPrefix } from '../utils/parser';
 import { syncToGoogleAppsScript, SyncResult } from '../utils/googleSheets';
 import { saveHistoryItem, saveToLocalDatabase } from '../utils/storage';
 import { DateTimeFilterCard } from './DateTimeFilterCard';
@@ -52,7 +52,9 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   openGuideModal,
 }) => {
   // 1. Pilihan Kode Awal Absensi
-  const defaultPrefix = settings.prefixCodes.find(p => p.isDefault)?.code || settings.prefixCodes[0]?.code || '2';
+  const defaultPrefix = settings.defaultUseRawEnNo
+    ? NO_PREFIX_CODE
+    : (settings.prefixCodes.find(p => p.isDefault)?.code || settings.prefixCodes[0]?.code || '2');
   const [selectedPrefix, setSelectedPrefix] = useState<string>(defaultPrefix);
 
   // 2. Input Box untuk File .txt / Raw Text
@@ -91,7 +93,8 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   // 6. Input Box Penamaan File .csv
   const generateDefaultFileName = (prefix: string) => {
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    return `hasil_absensi_${prefix}_${today}.csv`;
+    const slug = isNoPrefix(prefix) ? 'asli' : prefix;
+    return `hasil_absensi_${slug}_${today}.csv`;
   };
   const [outputFileName, setOutputFileName] = useState<string>(generateDefaultFileName(defaultPrefix));
 
@@ -110,11 +113,13 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
   // Sync with settings changes
   useEffect(() => {
-    if (!settings.prefixCodes.some(p => p.code === selectedPrefix)) {
-      const def = settings.prefixCodes.find(p => p.isDefault)?.code || settings.prefixCodes[0]?.code || '2';
+    if (!isNoPrefix(selectedPrefix) && !settings.prefixCodes.some(p => p.code === selectedPrefix)) {
+      const def = settings.defaultUseRawEnNo
+        ? NO_PREFIX_CODE
+        : (settings.prefixCodes.find(p => p.isDefault)?.code || settings.prefixCodes[0]?.code || '2');
       setSelectedPrefix(def);
     }
-  }, [settings.prefixCodes, selectedPrefix]);
+  }, [settings.prefixCodes, settings.defaultUseRawEnNo, selectedPrefix]);
 
   useEffect(() => {
     if (settings.defaultDateSeparator) {
@@ -198,7 +203,8 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     setFileSizeStr(`${(file.size / 1024).toFixed(1)} KB`);
 
     const baseName = file.name.replace(/\.[^/.]+$/, '');
-    const newOutName = `${baseName}_converted_${selectedPrefix}.csv`;
+    const prefixSlug = isNoPrefix(selectedPrefix) ? 'asli' : selectedPrefix;
+    const newOutName = `${baseName}_converted_${prefixSlug}.csv`;
     setOutputFileName(newOutName);
 
     const reader = new FileReader();
@@ -497,9 +503,12 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
             >
               {settings.prefixCodes.map((item) => (
                 <option key={item.id} value={item.code}>
-                  Kode [{item.code}] &mdash; {item.label} {item.isDefault ? '(Default)' : ''}
+                  Kode [{item.code}] &mdash; {item.label} {!settings.defaultUseRawEnNo && item.isDefault ? '(Default)' : ''}
                 </option>
               ))}
+              <option value={NO_PREFIX_CODE}>
+                Tanpa Awalan &mdash; Ambil Apa Adanya (Sesuai File .txt) {settings.defaultUseRawEnNo ? '(Default)' : ''}
+              </option>
             </select>
 
             {/* Quick prefix chips */}
@@ -522,6 +531,20 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   {item.code} ({item.label})
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPrefix(NO_PREFIX_CODE);
+                  setOutputFileName(generateDefaultFileName(NO_PREFIX_CODE));
+                }}
+                className={`px-2.5 py-1 rounded text-xs font-mono font-bold transition-all cursor-pointer ${
+                  isNoPrefix(selectedPrefix)
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                }`}
+              >
+                Apa Adanya (Tanpa Awalan)
+              </button>
             </div>
 
             {/* Transform indicator */}
@@ -531,7 +554,11 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               </div>
               <ArrowRight className="w-3.5 h-3.5 text-blue-500" />
               <div className="bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-900">
-                <span>Hasil: <span className="font-bold text-emerald-600">{selectedPrefix}</span>00000045 <span className="text-[10px] text-blue-600 font-bold">(9 digit)</span></span>
+                {isNoPrefix(selectedPrefix) ? (
+                  <span>Hasil: <span className="font-bold text-emerald-600">45</span> / <span className="font-bold text-emerald-600">000000045</span> <span className="text-[10px] text-emerald-600 font-bold">(Apa Adanya)</span></span>
+                ) : (
+                  <span>Hasil: <span className="font-bold text-emerald-600">{selectedPrefix}</span>00000045 <span className="text-[10px] text-blue-600 font-bold">(9 digit)</span></span>
+                )}
               </div>
             </div>
           </div>
@@ -667,9 +694,15 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
           )}
 
           <div className="mt-auto p-3 bg-blue-50 border border-blue-100 rounded text-[11px] text-blue-800 font-medium">
-            <p className="leading-relaxed">
-              <strong>Aturan EnNo (Urutan 1):</strong> Total panjang nomor absensi selalu dipastikan <strong>tepat 9 digit</strong>. Jika nomor dari berkas .txt kurang dari 9 digit (misal: <code>45</code> atau <code>0045</code>), sistem akan otomatis menambahkan angka nol di depan (leading zero) dan mengganti digit pertama dengan kode awalan terpilih [<strong>{selectedPrefix}</strong>] &rarr; menjadi <code>{selectedPrefix}00000045</code> (9 digit).
-            </p>
+            {isNoPrefix(selectedPrefix) ? (
+              <p className="leading-relaxed">
+                <strong>Aturan EnNo (Mode Apa Adanya):</strong> Nomor absensi diambil <strong>apa adanya</strong> sesuai isi berkas .txt tanpa penggantian digit pertama, tanpa tambahan awalan, dan tanpa perubahan jumlah digit.
+              </p>
+            ) : (
+              <p className="leading-relaxed">
+                <strong>Aturan EnNo (Urutan 1):</strong> Total panjang nomor absensi selalu dipastikan <strong>tepat 9 digit</strong>. Jika nomor dari berkas .txt kurang dari 9 digit (misal: <code>45</code> atau <code>0045</code>), sistem akan otomatis menambahkan angka nol di depan (leading zero) dan mengganti digit pertama dengan kode awalan terpilih [<strong>{selectedPrefix}</strong>] &rarr; menjadi <code>{selectedPrefix}00000045</code> (9 digit).
+              </p>
+            )}
           </div>
         </section>
 
@@ -812,7 +845,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               <p className="text-[10px] font-mono text-slate-500 mt-2 text-center flex items-center justify-center flex-wrap gap-1">
                 <span>Format Output:</span>
                 <span className="text-slate-900 font-bold bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                  {selectedPrefix}00000045{delimiter}2025{dateSeparator}05{dateSeparator}12 15:47:14{delimiter}
+                  {isNoPrefix(selectedPrefix) ? '000000045' : `${selectedPrefix}00000045`}{delimiter}2025{dateSeparator}05{dateSeparator}12 15:47:14{delimiter}
                 </span>
                 <span className="text-indigo-700 bg-indigo-50 border border-indigo-200 font-bold px-1.5 py-0.5 rounded font-mono text-[10px] flex items-center space-x-1" title="Tanda enter / line break disetiap akhir baris">
                   <span>↵</span>
@@ -1065,7 +1098,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               <div className="text-slate-500 text-xs mb-3 border-b border-slate-800/80 pb-2 flex flex-wrap justify-between gap-2">
                 <span>Nama File: <strong className="text-slate-300">{outputFileName}</strong></span>
                 <span>
-                  Prefix: [<strong className="text-emerald-400">{selectedPrefix}</strong>] &bull; Delim: [{delimiter}] &bull; Line Break: [<strong className="text-indigo-400">{lineEnding === '\r\n' ? 'CRLF' : 'LF'}</strong>] &bull; Kolom:{' '}
+                  Prefix: [<strong className="text-emerald-400">{isNoPrefix(selectedPrefix) ? 'Apa Adanya' : selectedPrefix}</strong>] &bull; Delim: [{delimiter}] &bull; Line Break: [<strong className="text-indigo-400">{lineEnding === '\r\n' ? 'CRLF' : 'LF'}</strong>] &bull; Kolom:{' '}
                   <span className="text-blue-300 font-bold">
                     [{conversionResult.detectedColumns.filter(c => columnFilter.selectedColumnIds.includes(c.id)).map(c => c.label.split(' ')[0]).join(' &rarr; ')}]
                   </span>
@@ -1123,7 +1156,9 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                       <th key={col.id} className="py-2.5 px-3">
                         {col.label}
                         {col.id === columnFilter.enNoColumnId && (
-                          <span className="text-emerald-400 ml-1">(Digit 1: {selectedPrefix})</span>
+                          <span className="text-emerald-400 ml-1">
+                            {isNoPrefix(selectedPrefix) ? '(Apa Adanya)' : `(Digit 1: ${selectedPrefix})`}
+                          </span>
                         )}
                       </th>
                     ))}

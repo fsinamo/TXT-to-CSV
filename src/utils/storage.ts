@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appsScriptUrl: '',
   sheetName: 'DataAbsensi',
   prefixCodes: DEFAULT_PREFIX_CODES,
+  defaultUseRawEnNo: false,
   defaultDelimiter: ',',
   defaultDateSeparator: '/',
   defaultLineEnding: '\r\n',
@@ -34,6 +35,7 @@ export function loadSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      defaultUseRawEnNo: Boolean(parsed.defaultUseRawEnNo),
       defaultDateSeparator: parsed.defaultDateSeparator === '-' ? '-' : '/',
       defaultLineEnding: parsed.defaultLineEnding === '\n' ? '\n' : '\r\n',
       prefixCodes: Array.isArray(parsed.prefixCodes) && parsed.prefixCodes.length > 0

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ConversionHistoryItem, AppSettings } from '../types';
 import { loadHistory, clearHistory, updateHistoryItem } from '../utils/storage';
 import { syncToGoogleAppsScript } from '../utils/googleSheets';
+import { isNoPrefix } from '../utils/parser';
 import {
   History,
   Trash2,
@@ -116,10 +117,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ settings }) => {
   const filteredItems = historyItems.filter(item => {
     if (!search) return true;
     const s = search.toLowerCase();
+    const prefixText = isNoPrefix(item.prefixCode) ? 'apa adanya' : item.prefixCode.toLowerCase();
     return (
       item.originalFileName.toLowerCase().includes(s) ||
       item.outputFileName.toLowerCase().includes(s) ||
-      item.prefixCode.includes(s)
+      prefixText.includes(s)
     );
   });
 
@@ -193,7 +195,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ settings }) => {
                       {item.outputFileName}
                     </h4>
                     <span className="text-[10px] font-mono font-bold bg-[#0F172A] text-emerald-400 px-2 py-0.5 rounded">
-                      CODE [{item.prefixCode}]
+                      {isNoPrefix(item.prefixCode) ? 'APA ADANYA' : `CODE [${item.prefixCode}]`}
                     </span>
                     <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded uppercase">
                       Delim: {item.delimiter === ',' ? 'Comma' : 'Semicolon'}

@@ -98,7 +98,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     updatedPrefixes.push(newItem);
 
-    const newSettings: AppSettings = { ...formState, prefixCodes: updatedPrefixes };
+    const newSettings: AppSettings = {
+      ...formState,
+      prefixCodes: updatedPrefixes,
+      defaultUseRawEnNo: newIsDefault ? false : formState.defaultUseRawEnNo,
+    };
     setFormState(newSettings);
     onSaveSettings(newSettings);
     saveSettings(newSettings);
@@ -130,7 +134,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ...p,
       isDefault: p.id === id,
     }));
-    const newSettings: AppSettings = { ...formState, prefixCodes: updated };
+    const newSettings: AppSettings = {
+      ...formState,
+      prefixCodes: updated,
+      defaultUseRawEnNo: false,
+    };
+    setFormState(newSettings);
+    onSaveSettings(newSettings);
+    saveSettings(newSettings);
+  };
+
+  const handleSetDefaultRawEnNo = () => {
+    const newSettings: AppSettings = {
+      ...formState,
+      defaultUseRawEnNo: true,
+    };
     setFormState(newSettings);
     onSaveSettings(newSettings);
     saveSettings(newSettings);
@@ -380,54 +398,100 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Geometric Database Box */}
             <div className="border border-slate-200 rounded overflow-hidden">
               <div className="max-h-52 overflow-y-auto divide-y divide-slate-200 bg-slate-50">
-                {formState.prefixCodes.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`p-3 flex justify-between items-center transition-colors ${
-                      item.isDefault ? 'bg-blue-50/70 border-l-4 border-l-blue-600' : 'bg-white hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-2.5">
-                      <span className="w-7 h-7 rounded bg-[#0F172A] text-emerald-400 font-mono font-bold text-xs flex items-center justify-center shrink-0">
-                        {item.code}
-                      </span>
-                      <div>
-                        <div className="flex items-center space-x-1.5">
-                          <span className="text-xs font-bold text-slate-800">{item.label}</span>
-                          {item.isDefault && (
-                            <span className="text-[9px] font-bold bg-blue-600 text-white px-1.5 py-0.2 rounded uppercase">
-                              Utama / Default
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[10px] font-mono text-slate-500">
-                          Contoh: 45 / 000000045 &rarr; <span className="text-blue-600 font-bold">{item.code}00000045</span> (9 digit)
+                {formState.prefixCodes.map((item) => {
+                  const isActiveDefault = !formState.defaultUseRawEnNo && Boolean(item.isDefault);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-3 flex justify-between items-center transition-colors ${
+                        isActiveDefault ? 'bg-blue-50/70 border-l-4 border-l-blue-600' : 'bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-2.5">
+                        <span className="w-7 h-7 rounded bg-[#0F172A] text-emerald-400 font-mono font-bold text-xs flex items-center justify-center shrink-0">
+                          {item.code}
                         </span>
+                        <div>
+                          <div className="flex items-center space-x-1.5">
+                            <span className="text-xs font-bold text-slate-800">{item.label}</span>
+                            {isActiveDefault && (
+                              <span className="text-[9px] font-bold bg-blue-600 text-white px-1.5 py-0.2 rounded uppercase">
+                                Utama / Default
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            Contoh: 45 / 000000045 &rarr; <span className="text-blue-600 font-bold">{item.code}00000045</span> (9 digit)
+                          </span>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center space-x-1.5">
-                      {!item.isDefault && (
+                      <div className="flex items-center space-x-1.5">
+                        {!isActiveDefault && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetDefaultPrefix(item.id)}
+                            className="text-[10px] font-bold text-slate-600 hover:text-blue-700 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-blue-50 transition-colors uppercase cursor-pointer"
+                            title="Jadikan pilihan utama saat buka transaksi"
+                          >
+                            Pilih Default
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleSetDefaultPrefix(item.id)}
-                          className="text-[10px] font-bold text-slate-600 hover:text-blue-700 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-blue-50 transition-colors uppercase cursor-pointer"
-                          title="Jadikan pilihan utama saat buka transaksi"
+                          onClick={() => handleDeletePrefix(item.id)}
+                          className="text-slate-400 hover:text-rose-600 p-1.5 rounded hover:bg-rose-50 transition-colors cursor-pointer"
+                          title="Hapus kode"
                         >
-                          Pilih Default
+                          <Trash2 className="w-4 h-4" />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePrefix(item.id)}
-                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded hover:bg-rose-50 transition-colors cursor-pointer"
-                        title="Hapus kode"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Built-in As-Is Option (Tanpa Awalan) */}
+                <div
+                  className={`p-3 flex justify-between items-center transition-colors ${
+                    formState.defaultUseRawEnNo ? 'bg-emerald-50/80 border-l-4 border-l-emerald-600' : 'bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center space-x-2.5">
+                    <span className="w-7 h-7 rounded bg-emerald-700 text-white font-mono font-bold text-xs flex items-center justify-center shrink-0">
+                      =
+                    </span>
+                    <div>
+                      <div className="flex items-center space-x-1.5">
+                        <span className="text-xs font-bold text-slate-800">Tanpa Awalan (Apa Adanya)</span>
+                        {formState.defaultUseRawEnNo ? (
+                          <span className="text-[9px] font-bold bg-emerald-600 text-white px-1.5 py-0.2 rounded uppercase">
+                            Utama / Default
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-mono bg-slate-200 text-slate-600 px-1.5 py-0.2 rounded uppercase">
+                            Bawaan Sistem
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        Contoh: 45 &rarr; <span className="text-emerald-700 font-bold">45</span> &bull; 000000045 &rarr; <span className="text-emerald-700 font-bold">000000045</span> (Sesuai file .txt)
+                      </span>
                     </div>
                   </div>
-                ))}
+
+                  <div className="flex items-center space-x-1.5">
+                    {!formState.defaultUseRawEnNo && (
+                      <button
+                        type="button"
+                        onClick={handleSetDefaultRawEnNo}
+                        className="text-[10px] font-bold text-slate-600 hover:text-emerald-700 px-2 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-emerald-50 transition-colors uppercase cursor-pointer"
+                        title="Jadikan mode Apa Adanya sebagai pilihan utama"
+                      >
+                        Pilih Default
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* Form Tambah Kode Inisial Baru */}
