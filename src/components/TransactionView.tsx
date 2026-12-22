@@ -4,6 +4,7 @@ import {
   ConversionResult,
   RawAttendanceRow,
   DateFilterSelection,
+  EnNoFilterSelection,
   ColumnFilterConfig,
   DetectedColumn
 } from '../types';
@@ -11,6 +12,7 @@ import { parseAttendanceText, detectFileStructure, SAMPLE_TXT_DATA, NO_PREFIX_CO
 import { syncToGoogleAppsScript, SyncResult } from '../utils/googleSheets';
 import { saveHistoryItem, saveToLocalDatabase } from '../utils/storage';
 import { DateTimeFilterCard } from './DateTimeFilterCard';
+import { EnNoFilterCard } from './EnNoFilterCard';
 import { ColumnFilterCard } from './ColumnFilterCard';
 import {
   Upload,
@@ -37,7 +39,8 @@ import {
   Calendar,
   Database,
   Save,
-  Columns
+  Columns,
+  Hash
 } from 'lucide-react';
 
 interface TransactionViewProps {
@@ -79,6 +82,12 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   const [dateFilter, setDateFilter] = useState<DateFilterSelection>({
     enabled: false,
     selectedDateKeys: [],
+  });
+
+  // 4b. Filter Nomor Absen (EnNo): Semua atau Tertentu
+  const [enNoFilter, setEnNoFilter] = useState<EnNoFilterSelection>({
+    enabled: false,
+    selectedEnNos: [],
   });
 
   // 5. Pilihan Pemisah Output CSV (Delimiter: ',' atau ';')
@@ -133,6 +142,30 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     }
   }, [settings.defaultLineEnding]);
 
+  const buildFilterSummary = (
+    result: ConversionResult,
+    activeDateFilter: DateFilterSelection,
+    activeEnNoFilter: EnNoFilterSelection
+  ) => {
+    const selectedColNames = (result.detectedColumns || [])
+      .filter(c => result.selectedColumnIds.includes(c.id))
+      .map(c => c.label.split(' ')[0])
+      .join('+');
+
+    const parts: string[] = [];
+    if (activeDateFilter.enabled) {
+      parts.push(`Tgl: ${activeDateFilter.selectedDateKeys.length} tgl`);
+    }
+    if (activeEnNoFilter.enabled) {
+      parts.push(`EnNo: ${activeEnNoFilter.selectedEnNos.length} no`);
+    }
+    if (activeDateFilter.enabled || activeEnNoFilter.enabled) {
+      parts.push(`${result.validCount}/${result.totalUnfilteredValidCount} baris`);
+    }
+    parts.push(`Kolom: [${selectedColNames}]`);
+    return parts.join(' | ');
+  };
+
   // Execute Conversion
   const handleConvert = (
     textToParse: string = rawInputText,
@@ -142,6 +175,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     lineEndingToUse: '\r\n' | '\n' = lineEnding,
     fileNameToUse: string = outputFileName,
     activeFilter: DateFilterSelection = dateFilter,
+    activeEnNoFilter: EnNoFilterSelection = enNoFilter,
     activeColFilter: ColumnFilterConfig = columnFilter
   ) => {
     if (!textToParse.trim()) {
@@ -159,6 +193,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
       originalFileName,
       outputFileName: fileNameToUse,
       dateFilter: activeFilter,
+      enNoFilter: activeEnNoFilter,
       columnFilter: activeColFilter,
     });
 
@@ -168,11 +203,6 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
     // Save to history if rows present
     if (result.validCount > 0) {
-      const selectedColNames = result.detectedColumns
-        .filter(c => result.selectedColumnIds.includes(c.id))
-        .map(c => c.label.split(' ')[0])
-        .join('+');
-
       saveHistoryItem({
         id: Date.now().toString(),
         timestamp: new Date().toISOString(),
@@ -185,17 +215,25 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         rowCount: result.validCount,
         csvContent: result.csvContent,
         syncedToSheets: false,
-        filterApplied: activeFilter.enabled
-          ? `Tgl: ${result.validCount}/${result.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
-          : `Kolom: [${selectedColNames}]`,
+        filterApplied: buildFilterSummary(result, activeFilter, activeEnNoFilter),
       });
     }
   };
 
   // Run conversion whenever inputs change
   useEffect(() => {
-    handleConvert(rawInputText, selectedPrefix, delimiter, dateSeparator, lineEnding, outputFileName, dateFilter, columnFilter);
-  }, [rawInputText, selectedPrefix, delimiter, dateSeparator, lineEnding, outputFileName, dateFilter, columnFilter, settings.customHeaderPrefix]);
+    handleConvert(
+      rawInputText,
+      selectedPrefix,
+      delimiter,
+      dateSeparator,
+      lineEnding,
+      outputFileName,
+      dateFilter,
+      enNoFilter,
+      columnFilter
+    );
+  }, [rawInputText, selectedPrefix, delimiter, dateSeparator, lineEnding, outputFileName, dateFilter, enNoFilter, columnFilter, settings.customHeaderPrefix]);
 
   const handleFileUpload = (file: File) => {
     if (!file) return;
@@ -222,10 +260,14 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
         selectedColumnIds: detected.defaultSelectedIds,
       });
 
-      // Reset date filter on new file
+      // Reset date & EnNo filters on new file
       setDateFilter({
         enabled: false,
         selectedDateKeys: [],
+      });
+      setEnNoFilter({
+        enabled: false,
+        selectedEnNos: [],
       });
     };
     reader.readAsText(file);
@@ -285,20 +327,13 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
   const handleSaveToLocalDb = () => {
     if (!conversionResult || conversionResult.validCount === 0) return;
 
-    const selectedColNames = (conversionResult.detectedColumns || [])
-      .filter(c => conversionResult.selectedColumnIds.includes(c.id))
-      .map(c => c.label.split(' ')[0])
-      .join('+');
-
     const res = saveToLocalDatabase(conversionResult.rows, {
       sourceFile: originalFileName,
       prefixUsed: selectedPrefix,
       delimiter,
       dateSeparator,
       lineEnding,
-      filterApplied: dateFilter.enabled
-        ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
-        : `Kolom: [${selectedColNames}]`,
+      filterApplied: buildFilterSummary(conversionResult, dateFilter, enNoFilter),
     });
 
     setLocalDbFeedback(res);
@@ -310,20 +345,13 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
     // If Apps Script URL is empty, automatically save to Local Database as fallback!
     if (!settings.appsScriptUrl) {
-      const selectedColNames = (conversionResult.detectedColumns || [])
-        .filter(c => conversionResult.selectedColumnIds.includes(c.id))
-        .map(c => c.label.split(' ')[0])
-        .join('+');
-
       saveToLocalDatabase(conversionResult.rows, {
         sourceFile: originalFileName,
         prefixUsed: selectedPrefix,
         delimiter,
         dateSeparator,
         lineEnding,
-        filterApplied: dateFilter.enabled
-          ? `Tgl: ${conversionResult.validCount}/${conversionResult.totalUnfilteredValidCount} | Kolom: [${selectedColNames}]`
-          : `Kolom: [${selectedColNames}]`,
+        filterApplied: buildFilterSummary(conversionResult, dateFilter, enNoFilter),
       });
 
       setSyncStatus({
@@ -376,6 +404,10 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
       enabled: false,
       selectedDateKeys: [],
     });
+    setEnNoFilter({
+      enabled: false,
+      selectedEnNos: [],
+    });
   };
 
   const handleClear = () => {
@@ -387,6 +419,10 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
     setDateFilter({
       enabled: false,
       selectedDateKeys: [],
+    });
+    setEnNoFilter({
+      enabled: false,
+      selectedEnNos: [],
     });
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -442,9 +478,15 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                   <span>FILTER TANGGAL AKTIF</span>
                 </span>
               )}
+              {enNoFilter.enabled && (
+                <span className="text-[10px] font-mono font-bold bg-teal-50 text-teal-700 px-2 py-0.5 rounded border border-teal-300 flex items-center space-x-1">
+                  <Hash className="w-3 h-3" />
+                  <span>FILTER ENNO ({enNoFilter.selectedEnNos.length})</span>
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-              Filter Kolom Sumber .txt &bull; Filter DateTime &bull; Inisial Digit Pertama &bull; Export CSV &bull; Database Lokal &amp; Sheets
+              Filter Kolom Sumber .txt &bull; Filter DateTime &bull; Filter EnNo &bull; Export CSV &bull; Database Lokal &amp; Sheets
             </p>
           </div>
         </div>
@@ -693,6 +735,20 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
             </div>
           )}
 
+          {/* ENNO (NOMOR ABSEN) FILTER CARD COMPONENT */}
+          {conversionResult && conversionResult.availableEnNos.length > 0 && (
+            <div className="pt-2 border-t border-slate-100">
+              <EnNoFilterCard
+                availableEnNos={conversionResult.availableEnNos}
+                enNoFilter={enNoFilter}
+                onChangeFilter={(newFilter) => setEnNoFilter(newFilter)}
+                selectedPrefix={selectedPrefix}
+                totalRowsCount={conversionResult.totalUnfilteredValidCount}
+                filteredRowsCount={conversionResult.validCount}
+              />
+            </div>
+          )}
+
           <div className="mt-auto p-3 bg-blue-50 border border-blue-100 rounded text-[11px] text-blue-800 font-medium">
             {isNoPrefix(selectedPrefix) ? (
               <p className="leading-relaxed">
@@ -886,7 +942,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 <div className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Baris Siap CSV</div>
                 <div className="text-base font-mono font-bold text-blue-600">
                   {conversionResult?.validCount ?? 0}
-                  {dateFilter.enabled && conversionResult && (
+                  {(dateFilter.enabled || enNoFilter.enabled) && conversionResult && (
                     <span className="text-[10px] text-slate-500 font-normal ml-1">
                       /{conversionResult.totalUnfilteredValidCount}
                     </span>
@@ -921,7 +977,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
                 <Download className="w-4 h-4" />
                 <span>
                   Simpan / Unduh File .CSV
-                  {dateFilter.enabled && conversionResult ? ` (${conversionResult.validCount} Baris)` : ''}
+                  {(dateFilter.enabled || enNoFilter.enabled) && conversionResult ? ` (${conversionResult.validCount} Baris)` : ''}
                 </span>
               </button>
 
@@ -1040,7 +1096,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
               <div className="flex items-center space-x-1.5 font-mono text-[10px] bg-slate-800 px-2.5 py-0.5 rounded text-slate-300">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 <span>
-                  STATUS: OK ({conversionResult.validCount} BARIS {dateFilter.enabled ? 'TERFILTER' : 'VALID'} &bull; {columnFilter.selectedColumnIds.length} KOLOM)
+                  STATUS: OK ({conversionResult.validCount} BARIS {(dateFilter.enabled || enNoFilter.enabled) ? 'TERFILTER' : 'VALID'} &bull; {columnFilter.selectedColumnIds.length} KOLOM)
                 </span>
               </div>
             </div>
@@ -1138,7 +1194,7 @@ export const TransactionView: React.FC<TransactionViewProps> = ({
 
                 {conversionResult.rows.filter(r => r.isValid).length === 0 && (
                   <div className="p-4 text-center text-amber-400 bg-amber-950/30 border border-amber-900/50 rounded">
-                    Tidak ada data absensi yang sesuai dengan filter DateTime atau Kolom yang dipilih.
+                    Tidak ada data absensi yang sesuai dengan filter DateTime, Nomor Absen (EnNo), atau Kolom yang dipilih.
                   </div>
                 )}
               </div>

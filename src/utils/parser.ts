@@ -2,6 +2,7 @@ import {
   ConversionResult,
   RawAttendanceRow,
   DateFilterSelection,
+  EnNoFilterSelection,
   ColumnFilterConfig,
   DetectedColumn
 } from '../types';
@@ -16,6 +17,7 @@ export interface ParseOptions {
   originalFileName?: string;
   outputFileName?: string;
   dateFilter?: DateFilterSelection;
+  enNoFilter?: EnNoFilterSelection;
   columnFilter?: ColumnFilterConfig;
 }
 
@@ -376,13 +378,15 @@ export function parseAttendanceText(
   const lineEnding: '\r\n' | '\n' = options.lineEnding || '\r\n';
   const prefixCode = options.prefixCode !== undefined ? options.prefixCode : '2';
   const dateFilter = options.dateFilter;
+  const enNoFilter = options.enNoFilter;
   const colFilter = options.columnFilter;
 
   const lines = rawText.split(/\r?\n/);
   const parsedRows: RawAttendanceRow[] = [];
 
-  // Date frequency tracker
+  // Date & EnNo frequency trackers (collected from all valid rows before filtering)
   const dateFrequencyMap = new Map<string, { dateKey: string; displayDate: string; year: string; month: string; day: string; count: number }>();
+  const enNoFrequencyMap = new Map<string, { enNo: string; convertedEnNo: string; name?: string; count: number }>();
 
   // Regex patterns for fallback line detection
   const dateTimeRegex = /(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\s+(\d{1,2}:\d{2}(?::\d{2})?)/;
@@ -488,6 +492,14 @@ export function parseAttendanceText(
         });
       }
 
+      const existingEnNo = enNoFrequencyMap.get(enNo);
+      enNoFrequencyMap.set(enNo, {
+        enNo,
+        convertedEnNo,
+        name: existingEnNo?.name || name || undefined,
+        count: (existingEnNo?.count || 0) + 1,
+      });
+
       // 3. Assemble CSV Line based on user's selected column order (Rule 3 & 4)
       const lineComponents: string[] = [];
 
@@ -555,23 +567,32 @@ export function parseAttendanceText(
 
   // Collect available dates array sorted ascending
   const availableDates = Array.from(dateFrequencyMap.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  // Collect available EnNos array sorted naturally (numeric-aware)
+  const availableEnNos = Array.from(enNoFrequencyMap.values()).sort((a, b) =>
+    a.enNo.localeCompare(b.enNo, 'id', { numeric: true })
+  );
   const totalUnfilteredValidCount = parsedRows.filter(r => r.isValid).length;
 
-  // Apply DateTime filter strictly if enabled
-  let filteredRows: RawAttendanceRow[] = [];
+  // Apply DateTime and EnNo filters strictly if enabled
+  let filteredRows: RawAttendanceRow[] = parsedRows.filter(r => r.isValid);
   let isFilteredByDate = false;
+  let isFilteredByEnNo = false;
 
   if (dateFilter && dateFilter.enabled) {
     isFilteredByDate = true;
     const selectedKeysSet = new Set(dateFilter.selectedDateKeys || []);
 
-    filteredRows = parsedRows.filter((r) => {
-      if (!r.isValid) return false;
+    filteredRows = filteredRows.filter((r) => {
       if (!r.dateKey) return false;
       return selectedKeysSet.has(r.dateKey);
     });
-  } else {
-    filteredRows = parsedRows.filter(r => r.isValid);
+  }
+
+  if (enNoFilter && enNoFilter.enabled) {
+    isFilteredByEnNo = true;
+    const selectedEnNosSet = new Set((enNoFilter.selectedEnNos || []).map(v => v.trim()));
+
+    filteredRows = filteredRows.filter((r) => selectedEnNosSet.has(r.enNo.trim()));
   }
 
   const validCount = filteredRows.length;
@@ -594,6 +615,7 @@ export function parseAttendanceText(
     errorCount,
     totalUnfilteredValidCount,
     isFilteredByDate,
+    isFilteredByEnNo,
     rows: filteredRows,
     csvContent,
     convertedAt: new Date().toISOString(),
@@ -606,6 +628,7 @@ export function parseAttendanceText(
     detectedColumns,
     selectedColumnIds: selectedColIds,
     availableDates,
+    availableEnNos,
   };
 }
 

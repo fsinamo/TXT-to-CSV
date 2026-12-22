@@ -27,6 +27,11 @@ export interface DateFilterSelection {
   endDate?: string;   // YYYY-MM-DD
 }
 
+export interface EnNoFilterSelection {
+  enabled: boolean; // false = semua nomor absen, true = nomor absen tertentu saja
+  selectedEnNos: string[]; // List of raw 'enNo' strings selected (trimmed)
+}
+
 export interface DetectedColumn {
   id: string; // unique id e.g. "enNo", "dateTime", "name", "col_0", "col_1"
   index: number; // 0-based position in source line
@@ -74,6 +79,7 @@ export interface ConversionResult {
   errorCount: number;
   totalUnfilteredValidCount: number;
   isFilteredByDate: boolean;
+  isFilteredByEnNo: boolean;
   rows: RawAttendanceRow[];
   csvContent: string;
   convertedAt: string;
@@ -91,6 +97,12 @@ export interface ConversionResult {
     year: string;
     month: string;
     day: string;
+    count: number;
+  }[];
+  availableEnNos: {
+    enNo: string;
+    convertedEnNo: string;
+    name?: string;
     count: number;
   }[];
 }
